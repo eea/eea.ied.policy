@@ -1,7 +1,6 @@
 """Content services for virtual pages.
 
-* `VirtualPageGet`  — adds 404 hook (when `_v_virtual_missing` is set)
-                      and ETag/If-None-Match support on top of the
+* `VirtualPageGet`  — adds ETag/If-None-Match support on top of the
                       standard ContentGet.
 * `VirtualPagePost` / `VirtualPageDelete` — return 405 because writes
                       to a transient proxy are nonsensical; redirect
@@ -57,18 +56,9 @@ def _compute_etag(virtual):
 
 
 class VirtualPageGet(ContentGet):
-    """GET on a virtual proxy: 404 hook + ETag."""
+    """GET on a virtual proxy: ETag / 304."""
 
     def reply(self):
-        # 404 hook — subscribers can mark a proxy as "no real
-        # underlying entity" (e.g. unknown id in external DB).
-        if getattr(aq_base(self.context), "_v_virtual_missing", False):
-            self.request.response.setStatus(404)
-            return {
-                "type": "NotFound",
-                "message": "Virtual page not found.",
-            }
-
         # ETag / 304 short-circuit.
         etag = _compute_etag(self.context)
         if self.request.getHeader("If-None-Match") == etag:

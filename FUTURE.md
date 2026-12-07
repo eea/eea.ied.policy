@@ -44,5 +44,5 @@ PloneTestCase harness covering:
 * Lock on virtual hits the template.
 * `VirtualPageBuiltEvent` fires; `event.set_field` registers override.
 * ETag changes when template is edited.
-* `_v_virtual_missing` → 404.
+* `_v_not_found` → 404.
 * Anti-recursion (proxy under proxy).

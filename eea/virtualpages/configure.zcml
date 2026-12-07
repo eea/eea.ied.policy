@@ -41,7 +41,7 @@
            zope.publisher.interfaces.browser.IBrowserRequest"
     />
 
-    <!-- Virtual page services: GET (with ETag + 404 hook), POST/DELETE
+    <!-- Virtual page services: GET (with ETag), POST/DELETE
          (405), PATCH (already routes writes to template), @types
          (filters virtualized fields), @workflow POST/PATCH (405). -->
 

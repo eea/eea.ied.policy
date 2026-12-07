@@ -18,8 +18,8 @@ def enrich_my_container(event):
         return
     data = lookup(event.name)
     if data is None:
-        # GET service will return 404; PATCH/POST/DELETE still 405.
-        event.virtual._v_virtual_missing = True
+        # Marks the virtual page as missing so traversal raises NotFound (404).
+        event.virtual._v_not_found = True
         return
     event.set_field("title", data["name"])
     event.set_field("description", data["address"])
@@ -48,7 +48,7 @@ virtualized value. Subtle template corruption.
 
 ## Volatile vs persistent attributes
 
-* `_v_*` (e.g. `_v_my_data`, `_v_virtual_missing`) — never trigger
+* `_v_*` (e.g. `_v_my_data`, `_v_not_found`) — never trigger
   ZODB registration. Always safe to set on the proxy.
 * `_p_*` — reserved by ZODB. Don't touch.
 * Anything else — goes through the no-op `TransientJar`. Safe but
@@ -79,15 +79,10 @@ if behavior is None or behavior.virtual_id_parameter != "facilityLocalId":
 ## 404 hook
 
 ```python
-event.virtual._v_virtual_missing = True
+event.virtual._v_not_found = True
 ```
 
-GET on the virtual page returns:
-
-```json
-HTTP/1.1 404 Not Found
-{"type": "NotFound", "message": "Virtual page not found."}
-```
+Traversal raises `NotFound` (HTTP 404) before any view or REST service runs.
 
 ## Inspecting overrides downstream
 

@@ -9,14 +9,16 @@ adapter specificity.
 `VirtualPageGet` (subclass of `plone.restapi.services.content.get.ContentGet`).
 
 Behaviour:
-1. If `_v_virtual_missing` is truthy → `404 NotFound`.
-2. Compute deterministic ETag from
+1. Compute deterministic ETag from
    `template._p_serial + virtual_id + sorted(overrides)`.
-3. If `If-None-Match` matches → `304 Not Modified`.
-4. Set `ETag` response header.
-5. Defer to standard `ContentGet.reply()` → standard payload, plus
+2. If `If-None-Match` matches → `304 Not Modified`.
+3. Set `ETag` response header.
+4. Defer to standard `ContentGet.reply()` → standard payload, plus
    `is_virtual: true` and `virtual_id` injected by the custom
    serializer.
+
+(A virtual page marked with `_v_not_found = True` in a subscriber is
+rejected with `NotFound` during traversal before reaching the service.)
 
 ## `POST /<container>/<id>`
 
