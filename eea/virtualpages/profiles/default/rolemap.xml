@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rolemap>
+  <permissions>
+    <permission name="eea.virtualpages: Refresh known IDs" acquire="True">
+      <role name="Manager"/>
+      <role name="Site Administrator"/>
+      <role name="Editor"/>
+    </permission>
+  </permissions>
+</rolemap>

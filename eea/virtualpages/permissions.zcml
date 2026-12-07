@@ -1,0 +1,9 @@
+<configure
+    xmlns="http://namespaces.zope.org/zope">
+
+  <permission
+      id="eea.virtualpages.RefreshKnownIds"
+      title="eea.virtualpages: Refresh known IDs"
+      />
+
+</configure>

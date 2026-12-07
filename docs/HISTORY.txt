@@ -3,6 +3,12 @@ Changelog
 
 1.1-dev0 - (unreleased)
 ---------------------------
+* Add protected ``POST @virtual-ids-refresh`` action and
+  ``eea.virtualpages: Refresh known IDs`` permission to refresh a virtual
+  container's known-ID file from its own connector SQL, with configurable ID
+  cap, failure-safe preservation, status annotation, and one-line logging
+  (refs #310349).
+  [eea]
 * Add entity resolver interface, ``virtual_id_pattern`` and
   ``virtual_known_ids`` behavior fields, compact 64-bit hash index, and
   traversal check (refs #310349).
