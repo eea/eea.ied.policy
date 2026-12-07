@@ -2,8 +2,11 @@
 
 from datetime import UTC, datetime
 
+from Acquisition import aq_base
 from persistent.mapping import PersistentMapping
 from zope.annotation.interfaces import IAnnotations
+
+from eea.virtualpages.resolver import known_id_count
 
 REFRESH_STATUS_KEY = "eea.virtualpages.refresh_status"
 
@@ -35,3 +38,23 @@ def record_refresh_failure(container, reason):
     status = _status_mapping(container)
     status["last_failure_at"] = datetime.now(UTC).isoformat()
     status["last_failure_reason"] = reason
+
+
+def build_virtual_ids_status(container):
+    """Build the read-only resolver status payload for a virtual container."""
+    raw = aq_base(container)
+    pattern = getattr(raw, "virtual_id_pattern", None) or None
+    known_ids_file = getattr(raw, "virtual_known_ids", None)
+    file_size = known_ids_file.getSize() if known_ids_file is not None else None
+    refresh = get_refresh_status(container)
+
+    return {
+        "configured": bool(pattern or known_ids_file is not None),
+        "id_pattern": pattern,
+        "file_size": file_size,
+        "id_count": known_id_count(container),
+        "last_success_at": refresh.get("last_success_at"),
+        "last_success_count": refresh.get("last_success_count"),
+        "last_failure_at": refresh.get("last_failure_at"),
+        "last_failure_reason": refresh.get("last_failure_reason"),
+    }

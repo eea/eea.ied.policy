@@ -12,6 +12,7 @@ from Acquisition import aq_base
 from zope.component import adapter
 from zope.interface import implementer
 
+from eea.virtualpages import counters
 from eea.virtualpages.interfaces import (
     IEntityResolver,
     IVirtualPagesContainer,
@@ -87,6 +88,14 @@ def clear_index_cache():
         _index_cache.clear()
 
 
+def known_id_count(container):
+    """Return the number of distinct IDs in the container's known-ID file, or None."""
+    known_ids_file = getattr(aq_base(container), "virtual_known_ids", None)
+    if known_ids_file is None:
+        return None
+    return len(_get_index(container, known_ids_file))
+
+
 @lru_cache(maxsize=256)
 def _compile_pattern(pattern):
     try:
@@ -110,13 +119,17 @@ class EntityResolver:
         if pattern:
             compiled = _compile_pattern(pattern)
             if compiled is not None and compiled.fullmatch(virtual_id) is None:
+                counters.record("malformed")
                 return Resolution.UNKNOWN
 
         known_ids_file = getattr(raw, "virtual_known_ids", None)
         if known_ids_file is None:
+            counters.record("undecided")
             return Resolution.UNDECIDED
 
         index = _get_index(self.context, known_ids_file)
         if virtual_id in index:
+            counters.record("known")
             return Resolution.KNOWN
+        counters.record("unknown")
         return Resolution.UNKNOWN

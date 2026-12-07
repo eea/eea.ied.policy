@@ -3,6 +3,10 @@ Changelog
 
 1.1-dev0 - (unreleased)
 ---------------------------
+* Add read-only ``GET @virtual-ids-status`` service on virtual containers and
+  periodic per-process resolver log counters for known, unknown, malformed and
+  undecided answers (refs #310349).
+  [eea]
 * Add protected ``POST @virtual-ids-refresh`` action and
   ``eea.virtualpages: Refresh known IDs`` permission to refresh a virtual
   container's known-ID file from its own connector SQL, with configurable ID

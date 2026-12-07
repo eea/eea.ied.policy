@@ -18,6 +18,18 @@ def _allow_header(response):
     response.setHeader("Allow", "GET, PATCH")
 
 
+def virtual_page_not_allowed(response, name):
+    """Return 405 for container-only services called on a virtual page."""
+    response.setStatus(405)
+    _allow_header(response)
+    return {
+        "error": {
+            "type": "MethodNotAllowed",
+            "message": f"{name} is not allowed on a virtual page.",
+        }
+    }
+
+
 def _method_not_allowed(service, method):
     template_url = aq_parent(aq_inner(service.context)).absolute_url()
     service.request.response.setStatus(405)

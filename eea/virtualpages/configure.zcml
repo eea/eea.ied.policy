@@ -108,6 +108,14 @@
         zcml:condition="installed eea.api.dataconnector"
     />
 
+    <plone:service
+        method="GET"
+        name="@virtual-ids-status"
+        factory=".services.status.VirtualIdsStatusGet"
+        for=".interfaces.IVirtualPagesContainer"
+        permission="eea.virtualpages.RefreshKnownIds"
+    />
+
     <!-- Lock operations on a virtual proxy redirect to the template. -->
     <adapter factory=".lockable.VirtualPageLockable" />
 
