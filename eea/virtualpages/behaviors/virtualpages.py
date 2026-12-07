@@ -30,3 +30,19 @@ class VirtualPages:
     @virtual_id_parameter.setter
     def virtual_id_parameter(self, value):
         self.context.virtual_id_parameter = value or None
+
+    @property
+    def virtual_id_pattern(self):
+        return getattr(self.context, "virtual_id_pattern", None) or None
+
+    @virtual_id_pattern.setter
+    def virtual_id_pattern(self, value):
+        self.context.virtual_id_pattern = value or None
+
+    @property
+    def virtual_known_ids(self):
+        return getattr(self.context, "virtual_known_ids", None)
+
+    @virtual_known_ids.setter
+    def virtual_known_ids(self, value):
+        self.context.virtual_known_ids = value

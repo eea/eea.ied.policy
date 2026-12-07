@@ -1,15 +1,44 @@
 """Interfaces for eea.virtualpages."""
 
+import re
+from enum import Enum
+
+from plone.autoform import directives as form
 from plone.autoform.interfaces import IFormFieldProvider
 from plone.dexterity.interfaces import IDexterityContent
 from plone.namedfile.field import NamedBlobFile
 from plone.supermodel import model
 from plone.supermodel.directives import fieldset
 from zope import schema
-from zope.interface import provider
+from zope.interface import Interface, provider
 from zope.publisher.interfaces.browser import IDefaultBrowserLayer
 
 from eea.virtualpages import EEAMessageFactory as _
+
+
+def _is_valid_regex(value):
+    if not value:
+        return True
+    try:
+        re.compile(value)
+    except re.error:
+        return False
+    return True
+
+
+class Resolution(str, Enum):
+    """Outcome of resolving a virtual ID in a virtual container."""
+
+    KNOWN = "known"
+    UNKNOWN = "unknown"
+    UNDECIDED = "undecided"
+
+
+class IEntityResolver(Interface):
+    """Authority answering whether a virtual ID exists in a virtual container."""
+
+    def resolve(virtual_id):
+        """Return Resolution.KNOWN, UNKNOWN or UNDECIDED for ``virtual_id``."""
 
 
 class IEeaVirtualPagesLayer(IDefaultBrowserLayer):
@@ -41,7 +70,12 @@ class IVirtualPagesBehavior(model.Schema):
     fieldset(
         "virtualpages",
         label=_("Virtual Pages"),
-        fields=["virtual_pages_enabled", "virtual_id_parameter"],
+        fields=[
+            "virtual_pages_enabled",
+            "virtual_id_parameter",
+            "virtual_id_pattern",
+            "virtual_known_ids",
+        ],
     )
 
     virtual_pages_enabled = schema.Bool(
@@ -61,6 +95,27 @@ class IVirtualPagesBehavior(model.Schema):
             "virtual page id (e.g. `localId`). Requires the "
             "'eea.restapi.parameters' (data connections) behavior on "
             "this content type. Leave empty to disable."
+        ),
+        required=False,
+    )
+
+    virtual_id_pattern = schema.TextLine(
+        title=_("Virtual ID pattern"),
+        description=_(
+            "Optional regular expression that a virtual ID must fully match "
+            "(e.g. `\\d+` or `[A-Z]{2}\\d{7}`). IDs that do not match return "
+            "404 before consulting the known-ID file."
+        ),
+        required=False,
+        constraint=_is_valid_regex,
+    )
+
+    form.read_permission(virtual_known_ids="cmf.ModifyPortalContent")
+    virtual_known_ids = NamedBlobFile(
+        title=_("Known-ID file"),
+        description=_(
+            "Plain-text file with one known virtual ID per line. "
+            "Virtual IDs absent from this file return 404 without querying Discodata."
         ),
         required=False,
     )

@@ -5,38 +5,16 @@ import unittest
 import requests
 import transaction
 from plone import api
-from plone.app.testing import SITE_OWNER_NAME, SITE_OWNER_PASSWORD
 from zope.component import adapter, getGlobalSiteManager
 
 from eea.virtualpages.events import IVirtualPageBuiltEvent
 from eea.virtualpages.testing import (
     DEFAULT_DISCODATA_ENDPOINT,
-    VIRTUALPAGES_FUNCTIONAL_TESTING,
     FakeDiscodata,
     NetworkBlockedError,
-    PloneTestClient,
-    clear_connector_cache,
+    VirtualPagesHttpBase,
     create_virtual_container,
 )
-
-
-class VirtualPagesHttpBase(unittest.TestCase):
-    """Shared functional test fixture with HTTP client and clean connector caches."""
-
-    layer = VIRTUALPAGES_FUNCTIONAL_TESTING
-
-    def setUp(self):
-        self.app = self.layer["app"]
-        self.portal = self.layer["portal"]
-        self.db = self.layer["zodbDB"]
-        self.client = PloneTestClient(self.app, portal_id=self.portal.getId())
-        self.manager = PloneTestClient(
-            self.app,
-            portal_id=self.portal.getId(),
-            auth=(SITE_OWNER_NAME, SITE_OWNER_PASSWORD),
-        )
-        clear_connector_cache()
-        self.addCleanup(clear_connector_cache)
 
 
 class TestOfflineNetworkGuard(VirtualPagesHttpBase):

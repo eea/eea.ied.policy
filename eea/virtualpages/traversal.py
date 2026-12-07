@@ -16,7 +16,7 @@ from zExceptions import NotFound
 
 from eea.virtualpages.transient import TransientJar
 
-from zope.component import adapter
+from zope.component import adapter, queryAdapter
 from zope.event import notify
 from zope.interface import alsoProvides, implementer
 from zope.publisher.interfaces import IPublishTraverse
@@ -24,9 +24,11 @@ from zope.publisher.interfaces.browser import IBrowserRequest
 
 from eea.virtualpages.events import NOT_FOUND_FLAG, VirtualPageBuiltEvent
 from eea.virtualpages.interfaces import (
+    IEntityResolver,
     IVirtualPage,
     IVirtualPagesBehavior,
     IVirtualPagesContainer,
+    Resolution,
 )
 
 
@@ -95,6 +97,8 @@ def _build_virtual(template, name, request):
             "title",
             "virtual_pages_enabled",
             "virtual_id_parameter",
+            "virtual_id_pattern",
+            "virtual_known_ids",
         }
         | event.overrides
     )
@@ -130,5 +134,9 @@ class VirtualPagesTraverse(DexterityPublishTraverse):
         real = getattr(self.context, "get", lambda _: None)(name)
         if real is not None:
             return real
+
+        resolver = queryAdapter(self.context, IEntityResolver)
+        if resolver is not None and resolver.resolve(name) is Resolution.UNKNOWN:
+            raise NotFound(self.context, name, request)
 
         return _build_virtual(self.context, name, request)

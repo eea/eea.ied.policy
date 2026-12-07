@@ -22,6 +22,7 @@ URL: /<container>/<id>[/sub-path]
        │
        ├── reserved name?  ──► standard publishing (DexterityPublishTraverse)
        ├── real child?     ──► return that child
+       ├── IEntityResolver ──► UNKNOWN raises NotFound (0 Discodata calls)
        │
        ▼  _build_virtual(template, id, request)
   copy(aq_base(template))
@@ -56,6 +57,46 @@ URL: /<container>/<id>[/sub-path]
        │
        ▼
   HTTP response
+```
+
+## Entity resolver
+
+Each virtual container may define two optional fields on the Virtual
+Pages behavior:
+
+* `virtual_id_pattern` — full-match regular expression; IDs that do not
+  match raise `NotFound` without reading the known-ID file.
+* `virtual_known_ids` — plain-text known-ID file (one virtual ID per
+  line, readable only by editors with `cmf.ModifyPortalContent`). Each
+  Zope process caches a compact sorted 64-bit hash index of the file
+  and rebuilds it automatically when the stored file changes.
+
+Before building a virtual page, `VirtualPagesTraverse` adapts the
+container to `IEntityResolver` (`eea.virtualpages.interfaces`) and calls
+`resolve(virtual_id)` → `Resolution.KNOWN`, `UNKNOWN` (raises
+`NotFound`), or `UNDECIDED`. To replace the default resolver for a
+specific container, register a more specific adapter:
+
+```python
+from zope.component import adapter
+from zope.interface import implementer
+from eea.virtualpages.interfaces import (
+    IEntityResolver,
+    IVirtualPagesContainer,
+    Resolution,
+)
+
+class IMyContainer(IVirtualPagesContainer):
+    pass
+
+@implementer(IEntityResolver)
+@adapter(IMyContainer)
+class MyResolver:
+    def __init__(self, context):
+        self.context = context
+
+    def resolve(self, virtual_id):
+        return Resolution.KNOWN if exists(virtual_id) else Resolution.UNKNOWN
 ```
 
 ## Why a transient shallow copy
