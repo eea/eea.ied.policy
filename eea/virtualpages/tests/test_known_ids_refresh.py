@@ -1,0 +1,238 @@
+"""HTTP tests for refreshing a virtual container's known-ID file."""
+
+import os
+import unittest
+from unittest.mock import patch
+
+import requests
+import transaction
+
+from eea.virtualpages.refresh import MAX_KNOWN_IDS_ENV
+from eea.virtualpages.status import get_refresh_status
+from eea.virtualpages.testing import (
+    FakeDiscodata,
+    FakeDiscodataResponse,
+    PloneTestClient,
+    VirtualPagesHttpBase,
+    create_virtual_container,
+)
+
+
+def _paged_responder(column, rows):
+    def responder(call):
+        page = int(call.data.get("p", 1))
+        size = int(call.data.get("nrOfHits", len(rows) or 1))
+        start = (page - 1) * size
+        return {"results": [{column: value} for value in rows[start : start + size]]}
+
+    return responder
+
+
+class TestKnownIdsRefreshHttp(VirtualPagesHttpBase):
+    """Verify @virtual-ids-refresh over the real HTTP seam."""
+
+    def setUp(self):
+        super().setUp()
+        self.container = create_virtual_container(
+            self.portal,
+            "species",
+            title="Species",
+            virtual_id_parameter="id_eunis",
+            sql_query="SELECT * FROM [BISE].[DB_VERSION].[species]",
+        )
+        acl = self.portal.acl_users
+        acl.userFolderAddUser("editor", "editor-pw", ["Editor"], [])
+        acl.userFolderAddUser("refresh-bot", "bot-pw", ["Site Administrator"], [])
+        acl.userFolderAddUser("member", "member-pw", ["Member"], [])
+        transaction.commit()
+
+        self.editor = PloneTestClient(
+            self.app, portal_id=self.portal.getId(), auth=("editor", "editor-pw")
+        )
+        self.service_account = PloneTestClient(
+            self.app, portal_id=self.portal.getId(), auth=("refresh-bot", "bot-pw")
+        )
+        self.member = PloneTestClient(
+            self.app, portal_id=self.portal.getId(), auth=("member", "member-pw")
+        )
+
+    def test_editor_refresh_writes_known_id_file_across_pages(self):
+        fake = FakeDiscodata(responder=_paged_responder("id_eunis", [2000, 1435, 3000]))
+        with (
+            fake,
+            patch.dict(os.environ, {"DISCODATA_DISTINCT_PAGE_SIZE": "2"}),
+        ):
+            resp = self.editor.api_post("/species/@virtual-ids-refresh")
+
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json
+        self.assertEqual(body["status"], "ok")
+        self.assertEqual(body["id_count"], 3)
+        self.assertEqual(len(fake.calls), 2)
+        self.assertEqual([c.data["p"] for c in fake.calls], [1, 2])
+        self.assertEqual([c.data["nrOfHits"] for c in fake.calls], [2, 2])
+        self.assertIn("SELECT DISTINCT id_eunis", fake.calls[0].query)
+        self.assertIn("ORDER BY id_eunis", fake.calls[0].query)
+
+        self.assertEqual(self.container.virtual_known_ids.data, b"1435\n2000\n3000\n")
+        status = get_refresh_status(self.container)
+        self.assertEqual(status["last_success_count"], 3)
+        self.assertIn("last_success_at", status)
+
+        # Visitor requests now resolve against the written known-ID file.
+        with FakeDiscodata() as visitor_fake:
+            self.assertEqual(self.client.api_get("/species/9999").status_code, 404)
+            self.assertEqual(len(visitor_fake.calls), 0)
+            self.assertEqual(self.client.api_get("/species/1435").status_code, 200)
+
+    def test_service_account_can_trigger_refresh(self):
+        with FakeDiscodata(responder=_paged_responder("id_eunis", ["1435"])):
+            resp = self.service_account.api_post("/species/@virtual-ids-refresh")
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json["id_count"], 1)
+        self.assertEqual(self.container.virtual_known_ids.data, b"1435\n")
+
+    def test_anonymous_and_member_are_refused_with_zero_discodata_calls(self):
+        with FakeDiscodata(responder=_paged_responder("id_eunis", ["1435"])) as fake:
+            anon_resp = self.client.api_post("/species/@virtual-ids-refresh")
+            member_resp = self.member.api_post("/species/@virtual-ids-refresh")
+
+        self.assertEqual(anon_resp.status_code, 401)
+        self.assertIn(member_resp.status_code, (401, 403))
+        self.assertEqual(len(fake.calls), 0)
+        self.assertIsNone(getattr(self.container, "virtual_known_ids", None))
+
+    def test_failed_refresh_keeps_previous_file_and_records_reason(self):
+        with FakeDiscodata(responder=_paged_responder("id_eunis", ["1435", "2000"])):
+            ok_resp = self.editor.api_post("/species/@virtual-ids-refresh")
+        self.assertEqual(ok_resp.status_code, 200)
+        initial_status = get_refresh_status(self.container)
+        initial_file = self.container.virtual_known_ids.data
+
+        cases = [
+            (
+                "transport_error",
+                lambda call: requests.ConnectionError("refused"),
+                502,
+                {},
+            ),
+            ("timeout", lambda call: requests.ReadTimeout("timed out"), 504, {}),
+            (
+                "http_500",
+                lambda call: FakeDiscodataResponse(status_code=500, text="boom"),
+                502,
+                {},
+            ),
+            (
+                "malformed_json",
+                lambda call: FakeDiscodataResponse(
+                    text="not json", json_error=ValueError("bad json")
+                ),
+                502,
+                {},
+            ),
+            (
+                "discodata_errors",
+                lambda call: {"errors": ["Invalid object name"]},
+                502,
+                {},
+            ),
+            ("empty_result", lambda call: {"results": []}, 502, {}),
+            (
+                "over_cap",
+                _paged_responder("id_eunis", ["1", "2", "3"]),
+                422,
+                {MAX_KNOWN_IDS_ENV: "2"},
+            ),
+        ]
+
+        for label, responder, expected_status, env in cases:
+            with self.subTest(case=label):
+                with FakeDiscodata(responder=responder), patch.dict(os.environ, env):
+                    resp = self.editor.api_post("/species/@virtual-ids-refresh")
+
+                self.assertEqual(resp.status_code, expected_status)
+                self.assertEqual(resp.json["status"], "error")
+                self.assertTrue(resp.json["reason"])
+
+                self.assertEqual(self.container.virtual_known_ids.data, initial_file)
+                status = get_refresh_status(self.container)
+                self.assertEqual(
+                    status["last_success_at"], initial_status["last_success_at"]
+                )
+                self.assertEqual(status["last_success_count"], 2)
+                self.assertTrue(status["last_failure_at"])
+                self.assertEqual(status["last_failure_reason"], resp.json["reason"])
+
+                with FakeDiscodata() as visitor_fake:
+                    self.assertEqual(
+                        self.client.api_get("/species/1435").status_code, 200
+                    )
+                    self.assertEqual(
+                        self.client.api_get("/species/9999").status_code, 404
+                    )
+                    self.assertEqual(len(visitor_fake.calls), 0)
+
+    def test_refresh_updates_resolver_without_restart(self):
+        with FakeDiscodata(responder=_paged_responder("id_eunis", ["1435", "2000"])):
+            self.assertEqual(
+                self.editor.api_post("/species/@virtual-ids-refresh").status_code, 200
+            )
+
+        with FakeDiscodata() as visitor_fake:
+            self.assertEqual(self.client.api_get("/species/2000").status_code, 200)
+            self.assertEqual(self.client.api_get("/species/3000").status_code, 404)
+            self.assertEqual(len(visitor_fake.calls), 0)
+
+        with FakeDiscodata(responder=_paged_responder("id_eunis", ["1435", "3000"])):
+            self.assertEqual(
+                self.editor.api_post("/species/@virtual-ids-refresh").status_code, 200
+            )
+
+        with FakeDiscodata() as visitor_fake:
+            self.assertEqual(self.client.api_get("/species/2000").status_code, 404)
+            self.assertEqual(self.client.api_get("/species/3000").status_code, 200)
+            self.assertEqual(self.client.api_get("/species/1435").status_code, 200)
+            self.assertEqual(len(visitor_fake.calls), 0)
+
+    def test_each_refresh_logs_one_line_with_outcome(self):
+        with (
+            FakeDiscodata(responder=_paged_responder("id_eunis", ["1435", "2000"])),
+            self.assertLogs("eea.virtualpages.refresh", level="INFO") as ok_logs,
+        ):
+            self.assertEqual(
+                self.editor.api_post("/species/@virtual-ids-refresh").status_code, 200
+            )
+
+        self.assertEqual(len(ok_logs.records), 1)
+        ok_msg = ok_logs.records[0].getMessage()
+        self.assertIn("outcome=success", ok_msg)
+        self.assertIn("count=2", ok_msg)
+        self.assertIn("duration=", ok_msg)
+
+        with (
+            FakeDiscodata(responder=lambda call: requests.ReadTimeout("timed out")),
+            self.assertLogs("eea.virtualpages.refresh", level="INFO") as err_logs,
+        ):
+            self.assertEqual(
+                self.editor.api_post("/species/@virtual-ids-refresh").status_code, 504
+            )
+
+        self.assertEqual(len(err_logs.records), 1)
+        err_msg = err_logs.records[0].getMessage()
+        self.assertIn("outcome=failure", err_msg)
+        self.assertIn("duration=", err_msg)
+        self.assertIn("reason=", err_msg)
+
+    def test_refresh_on_virtual_page_returns_405(self):
+        with FakeDiscodata(responder=_paged_responder("id_eunis", ["1435"])) as fake:
+            resp = self.editor.api_post("/species/1435/@virtual-ids-refresh")
+
+        self.assertEqual(resp.status_code, 405)
+        self.assertEqual(len(fake.calls), 0)
+
+
+def test_suite():
+    """Test suite."""
+    return unittest.defaultTestLoader.loadTestsFromName(__name__)

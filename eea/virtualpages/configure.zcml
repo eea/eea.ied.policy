@@ -8,6 +8,7 @@
 
     <five:registerPackage package="." initialize=".initialize" />
 
+    <include file="permissions.zcml" />
     <include file="behaviors.zcml" />
 
     <genericsetup:registerProfile
@@ -96,6 +97,15 @@
         for=".interfaces.IVirtualPage"
         permission="zope2.View"
         name="@workflow"
+    />
+
+    <plone:service
+        method="POST"
+        name="@virtual-ids-refresh"
+        factory=".services.refresh.VirtualIdsRefreshPost"
+        for=".interfaces.IVirtualPagesContainer"
+        permission="eea.virtualpages.RefreshKnownIds"
+        zcml:condition="installed eea.api.dataconnector"
     />
 
     <!-- Lock operations on a virtual proxy redirect to the template. -->

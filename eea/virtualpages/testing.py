@@ -272,12 +272,19 @@ class PloneTestClient:
     def get(self, path, **kwargs):
         return self.request("GET", path, **kwargs)
 
+    def post(self, path, **kwargs):
+        return self.request("POST", path, **kwargs)
+
     def patch(self, path, **kwargs):
         return self.request("PATCH", path, **kwargs)
 
     def api_get(self, path, **kwargs):
         path = path if path.startswith("/") else f"/{path}"
         return self.get(f"/++api++{path}", accept="application/json", **kwargs)
+
+    def api_post(self, path, **kwargs):
+        path = path if path.startswith("/") else f"/{path}"
+        return self.post(f"/++api++{path}", accept="application/json", **kwargs)
 
 
 @dataclass
