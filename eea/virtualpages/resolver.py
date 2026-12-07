@@ -6,6 +6,7 @@ import re
 from array import array
 from bisect import bisect_left
 from functools import lru_cache
+from itertools import groupby
 from threading import Lock
 
 from Acquisition import aq_base
@@ -35,12 +36,8 @@ def _hash_id(raw_bytes):
 class KnownIdIndex:
     """Compact sorted 64-bit hash index (~8 bytes per virtual ID)."""
 
-    def __init__(self, sorted_hashes):
-        self._hashes = (
-            sorted_hashes
-            if isinstance(sorted_hashes, array) and sorted_hashes.typecode == "Q"
-            else array("Q", sorted_hashes)
-        )
+    def __init__(self, hashes):
+        self._hashes = hashes
 
     def __len__(self):
         return len(self._hashes)
@@ -61,16 +58,7 @@ def _build_index(known_ids_file):
             if line:
                 hashes.append(_hash_id(line))
 
-    if len(hashes) > 1:
-        ordered = sorted(hashes)
-        deduped = array("Q")
-        prev = None
-        for value in ordered:
-            if value != prev:
-                deduped.append(value)
-                prev = value
-        hashes = deduped
-    return KnownIdIndex(hashes)
+    return KnownIdIndex(array("Q", (h for h, _ in groupby(sorted(hashes)))))
 
 
 def _file_revision(known_ids_file):
