@@ -126,32 +126,36 @@ class TestEntityResolverHttp(VirtualPagesHttpBase):
             known_ids=["EE0010173", "EUNIS2012_B2.2"],
         )
 
-        self.assertEqual(self.client.api_get("/species/EE0010173").status_code, 200)
-        self.assertEqual(self.client.api_get("/species/ee0010173").status_code, 404)
-        self.assertEqual(self.client.api_get("/species/Ee0010173").status_code, 404)
-        self.assertEqual(
-            self.client.api_get("/species/EUNIS2012_B2.2").status_code, 200
-        )
-        self.assertEqual(
-            self.client.api_get("/species/eunis2012_b2.2").status_code, 404
-        )
+        with FakeDiscodata(
+            rows=[{"id_eunis": "EE0010173"}, {"id_eunis": "EUNIS2012_B2.2"}]
+        ):
+            self.assertEqual(self.client.api_get("/species/EE0010173").status_code, 200)
+            self.assertEqual(self.client.api_get("/species/ee0010173").status_code, 404)
+            self.assertEqual(self.client.api_get("/species/Ee0010173").status_code, 404)
+            self.assertEqual(
+                self.client.api_get("/species/EUNIS2012_B2.2").status_code, 200
+            )
+            self.assertEqual(
+                self.client.api_get("/species/eunis2012_b2.2").status_code, 404
+            )
 
     def test_replacing_known_id_file_takes_effect_without_restart(self):
         container = self._create_species(known_ids=["1435"])
 
-        self.assertEqual(self.client.api_get("/species/1435").status_code, 200)
-        self.assertEqual(self.client.api_get("/species/2000").status_code, 404)
-
-        # Subsequent lookups reuse the in-memory index without reopening the blob.
-        with patch.object(Blob, "open", side_effect=AssertionError("blob re-read")):
+        with FakeDiscodata(rows=[{"id_eunis": "1435"}, {"id_eunis": "2000"}]):
             self.assertEqual(self.client.api_get("/species/1435").status_code, 200)
             self.assertEqual(self.client.api_get("/species/2000").status_code, 404)
 
-        container.virtual_known_ids = _known_ids_file(["2000"])
-        transaction.commit()
+            # Subsequent lookups reuse the in-memory index without reopening the blob.
+            with patch.object(Blob, "open", side_effect=AssertionError("blob re-read")):
+                self.assertEqual(self.client.api_get("/species/1435").status_code, 200)
+                self.assertEqual(self.client.api_get("/species/2000").status_code, 404)
 
-        self.assertEqual(self.client.api_get("/species/1435").status_code, 404)
-        self.assertEqual(self.client.api_get("/species/2000").status_code, 200)
+            container.virtual_known_ids = _known_ids_file(["2000"])
+            transaction.commit()
+
+            self.assertEqual(self.client.api_get("/species/1435").status_code, 404)
+            self.assertEqual(self.client.api_get("/species/2000").status_code, 200)
 
     def test_pattern_only_container_rejects_malformed_and_passes_matching_ids(self):
         create_virtual_container(
@@ -177,10 +181,11 @@ class TestEntityResolverHttp(VirtualPagesHttpBase):
         self._create_species(pattern=r"\d+", known_ids=["1435", "2000"])
         before_tid = self.db.storage.changes.lastTransaction()
 
-        self.assertEqual(self.client.get("/species/1435").status_code, 200)
-        self.assertEqual(self.client.api_get("/species/1435").status_code, 200)
-        self.assertEqual(self.client.api_get("/species/9999").status_code, 404)
-        self.assertEqual(self.client.api_get("/species/bad-id").status_code, 404)
+        with FakeDiscodata(rows=[{"id_eunis": "1435"}]):
+            self.assertEqual(self.client.get("/species/1435").status_code, 200)
+            self.assertEqual(self.client.api_get("/species/1435").status_code, 200)
+            self.assertEqual(self.client.api_get("/species/9999").status_code, 404)
+            self.assertEqual(self.client.api_get("/species/bad-id").status_code, 404)
         self.assertEqual(self.db.storage.changes.lastTransaction(), before_tid)
 
     def test_new_fields_are_virtual_overrides_for_patch_and_types(self):
@@ -252,8 +257,9 @@ class TestEntityResolverHttp(VirtualPagesHttpBase):
             IEntityResolver,
         )
 
-        self.assertEqual(self.client.api_get("/species/allowed").status_code, 200)
-        self.assertEqual(self.client.api_get("/species/denied").status_code, 404)
+        with FakeDiscodata(rows=[{"id_eunis": "allowed"}]):
+            self.assertEqual(self.client.api_get("/species/allowed").status_code, 200)
+            self.assertEqual(self.client.api_get("/species/denied").status_code, 404)
 
 
 def test_suite():

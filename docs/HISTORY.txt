@@ -3,6 +3,12 @@ Changelog
 
 1.1-dev0 - (unreleased)
 ---------------------------
+* Preload the entity row on plain page requests for known virtual IDs on
+  Discodata connector containers (returning 502 if no row is found and
+  skipping preload on ``@…`` sub-paths), and add ``virtual_derived_parameters``
+  to copy entity-row columns into ``data_query`` and the preload payload
+  (refs #310349).
+  [eea]
 * Add opt-in cold-start entity-row fallback in traversal for Discodata
   connector containers with ``virtual_id_pattern`` and no known-ID file yet,
   reusing ``connector-data`` for preload and propagating 502/504 upstream

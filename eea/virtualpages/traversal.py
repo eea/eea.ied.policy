@@ -32,13 +32,9 @@ from eea.virtualpages.interfaces import (
 )
 
 try:
-    from eea.virtualpages.preload import (
-        load_entity_row,
-        needs_cold_start_fallback,
-    )
+    from eea.virtualpages.preload import preload_entity_row
 except ImportError:
-    load_entity_row = None
-    needs_cold_start_fallback = None
+    preload_entity_row = None
 
 
 # Names that must NOT be intercepted: REST API verbs, Plone management views,
@@ -108,6 +104,7 @@ def _build_virtual(template, name, request):
             "virtual_id_parameter",
             "virtual_id_pattern",
             "virtual_known_ids",
+            "virtual_derived_parameters",
         }
         | event.overrides
     )
@@ -152,12 +149,7 @@ class VirtualPagesTraverse(DexterityPublishTraverse):
                 raise NotFound(self.context, name, request)
 
         virtual = _build_virtual(self.context, name, request)
-        if (
-            resolution is Resolution.UNDECIDED
-            and needs_cold_start_fallback is not None
-            and needs_cold_start_fallback(self.context)
-            and load_entity_row(virtual, request) is None
-        ):
-            raise NotFound(self.context, name, request)
+        if preload_entity_row is not None:
+            preload_entity_row(self.context, virtual, request, resolution)
 
         return virtual

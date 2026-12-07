@@ -128,9 +128,14 @@ class TestColdStartFallbackHttp(VirtualPagesHttpBase):
 
         with FakeDiscodata(responder=_species_responder) as fake:
             self.assertEqual(self.client.api_get("/species/9999").status_code, 404)
-            self.assertEqual(self.client.api_get("/species/1435").status_code, 200)
+            self.assertEqual(
+                self.client.api_get("/species/9999/@connector-data").status_code, 404
+            )
+            self.assertEqual(fake.calls, [])
 
-        self.assertEqual(fake.calls, [])
+        # For a KNOWN ID, a missing row is a 502 (not cold-start's 404).
+        with FakeDiscodata(rows=[]):
+            self.assertEqual(self.client.api_get("/species/1435").status_code, 502)
 
     def test_container_without_id_pattern_keeps_legacy_undecided_behaviour(self):
         create_virtual_container(

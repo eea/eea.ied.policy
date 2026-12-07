@@ -155,7 +155,7 @@ class TestVirtualIdsStatusAndCountersHttp(VirtualPagesHttpBase):
         transaction.commit()
 
         with (
-            FakeDiscodata(),
+            FakeDiscodata(rows=[{"id_eunis": "1435"}]),
             self.assertNoLogs("eea.virtualpages.counters", level="INFO"),
         ):
             self.assertEqual(self.client.api_get("/species/1435").status_code, 200)
@@ -179,7 +179,7 @@ class TestVirtualIdsStatusAndCountersHttp(VirtualPagesHttpBase):
         self.assertIn("undecided=1", msg)
 
         with (
-            FakeDiscodata(),
+            FakeDiscodata(rows=[{"id_eunis": "1435"}]),
             patch.object(counters, "LOG_INTERVAL", 0.0),
             self.assertLogs("eea.virtualpages.counters", level="INFO") as next_logs,
         ):

@@ -46,3 +46,11 @@ class VirtualPages:
     @virtual_known_ids.setter
     def virtual_known_ids(self, value):
         self.context.virtual_known_ids = value
+
+    @property
+    def virtual_derived_parameters(self):
+        return list(getattr(self.context, "virtual_derived_parameters", None) or [])
+
+    @virtual_derived_parameters.setter
+    def virtual_derived_parameters(self, value):
+        self.context.virtual_derived_parameters = list(value or [])

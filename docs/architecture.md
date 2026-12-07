@@ -61,7 +61,7 @@ URL: /<container>/<id>[/sub-path]
 
 ## Entity resolver
 
-Each virtual container may define two optional fields on the Virtual
+Each virtual container may define three optional fields on the Virtual
 Pages behavior:
 
 * `virtual_id_pattern` — full-match regular expression; IDs that do not
@@ -70,23 +70,36 @@ Pages behavior:
   line, readable only by editors with `cmf.ModifyPortalContent`). Each
   Zope process caches a compact sorted 64-bit hash index of the file
   and rebuilds it automatically when the stored file changes.
+* `virtual_derived_parameters` — optional list of entity-row column names
+  (e.g. `code_2000`, `site_name`) copied from the preloaded entity row
+  into the virtual page's `data_query` filters (replacing existing
+  entries of the same name). The container's SQL must return at most one
+  row per virtual ID.
 
 Before building a virtual page, `VirtualPagesTraverse` adapts the
 container to `IEntityResolver` (`eea.virtualpages.interfaces`) and calls
 `resolve(virtual_id)` → `Resolution.KNOWN`, `UNKNOWN` (raises
 `NotFound`), or `UNDECIDED`.
 
-When `resolve(virtual_id)` returns `UNDECIDED` and the container has
-opted into the cold-start fallback — it has a `virtual_id_pattern`, no
-`virtual_known_ids` file yet, and is configured as a Discodata connector
-— traversal runs the container's own `connector-data` expander for the
-virtual ID after building the virtual page. If a row is returned it is
-attached as the virtual page's `connector_data` preload (served without
-a second Discodata query); if no row is returned traversal raises
-`NotFound`; upstream gateway failures propagate as 502/504 without being
-cached. Containers without a `virtual_id_pattern` (such as the legacy
-IED `facility` container) do not opt in and keep their previous
-behaviour.
+* **`KNOWN` on a Discodata connector container:** on plain `GET` page
+  requests (no `@…` sub-path on the traversal stack, including
+  `?expand=connector-data`), traversal loads the entity row once via
+  `connector-data`, stores it on `virtual.connector_data` so the
+  expander serves it without a second Discodata call, and copies any
+  `virtual_derived_parameters` into `virtual.data_query` (and the
+  preload's echoed `data_query`). A missing row raises `502 BadGateway`;
+  upstream failures propagate as `502`/`504` uncached. On `@…` sub-path
+  requests (such as `…/<id>/@connector-data`), preload is skipped so the
+  endpoint runs its own filtered/paged query.
+* **`UNDECIDED` with cold-start opt-in:** when the container has a
+  `virtual_id_pattern`, no `virtual_known_ids` file yet, and is a
+  Discodata connector, traversal runs the container's `connector-data`
+  expander on every request shape to check existence (no row raises
+  `NotFound`; upstream failures propagate as `502`/`504` uncached), and
+  stores the preload and derived parameters only on plain `GET` page
+  requests. Containers without a `virtual_id_pattern` (such as the
+  legacy IED `facility` container) do not opt in and keep their previous
+  behaviour.
 
 To replace the default resolver for a
 specific container, register a more specific adapter:
