@@ -47,16 +47,9 @@ def _is_plain_page_request(request):
 
 
 @contextmanager
-def _isolated_request(request, virtual):
-    # Isolate the row lookup so incoming query params or stale template filters
-    # for derived columns cannot alter it, and PATCH/POST bodies stay intact.
-    raw_virtual = aq_base(virtual)
-    derived = set(getattr(raw_virtual, "virtual_derived_parameters", None) or ())
-    saved_query = getattr(raw_virtual, "data_query", None)
-    if derived and saved_query:
-        raw_virtual.data_query = [
-            entry for entry in saved_query if entry.get("i") not in derived
-        ]
+def _isolated_request(request):
+    # Isolate the row lookup so incoming query params cannot alter it and
+    # PATCH/POST bodies stay intact.
     form, body = request.form, request.other.get("BODY", _MISSING)
     request.form, request.other["BODY"] = {}, b""
     try:
@@ -67,8 +60,20 @@ def _isolated_request(request, virtual):
             del request.other["BODY"]
         else:
             request.other["BODY"] = body
-        if derived and saved_query:
-            raw_virtual.data_query = saved_query
+
+
+def _drop_derived_filters(virtual):
+    raw_virtual = aq_base(virtual)
+    derived = set(getattr(raw_virtual, "virtual_derived_parameters", None) or ())
+    current = getattr(raw_virtual, "data_query", None)
+    if not derived or not current:
+        return
+    cleaned = [entry for entry in current if entry.get("i") not in derived]
+    if len(cleaned) != len(current):
+        raw_virtual.data_query = cleaned
+        raw_virtual._v_virtual_overrides = getattr(
+            raw_virtual, "_v_virtual_overrides", frozenset()
+        ) | {"data_query"}
 
 
 def load_entity_row(virtual, request, *, store_preload=True):
@@ -79,10 +84,11 @@ def load_entity_row(virtual, request, *, store_preload=True):
     stores the result on ``aq_base(virtual).connector_data``. Upstream gateway
     errors propagate.
     """
+    _drop_derived_filters(virtual)
     connector = getMultiAdapter(
         (virtual, request), IExpandableElement, name="connector-data"
     )
-    with _isolated_request(request, virtual):
+    with _isolated_request(request):
         connector_data = connector(expand=True)["connector-data"]
 
     if not connector_data["data"]["results"]:
@@ -99,38 +105,35 @@ def _apply_derived_parameters(container, virtual, connector_data):
         return
 
     results = connector_data["data"]["results"]
-    if not isinstance(results, dict):
+    additions = []
+    for col in columns:
+        value = (results.get(col) or [None])[0]
+        if value is not None and value != "":
+            additions.append(
+                {
+                    "i": col,
+                    "o": DATA_QUERY_OPERATION,
+                    "v": [value],
+                }
+            )
+
+    if not additions:
         return
 
     raw_virtual = aq_base(virtual)
-    rebuilt = list(getattr(raw_virtual, "data_query", None) or ())
-    changed = False
-
-    for col in columns:
-        values = results.get(col)
-        if not isinstance(values, list) or not values:
-            continue
-        value = values[0]
-        if value is None or value == "":
-            continue
-        rebuilt = [entry for entry in rebuilt if entry.get("i") != col]
-        rebuilt.append(
-            {
-                "i": col,
-                "o": DATA_QUERY_OPERATION,
-                "v": [value],
-            }
-        )
-        changed = True
-
-    if changed:
-        raw_virtual.data_query = rebuilt
-        raw_virtual._v_virtual_overrides = getattr(
-            raw_virtual, "_v_virtual_overrides", frozenset()
-        ) | {"data_query"}
-        # Keep the preload's echoed data_query aligned with virtual.data_query
-        # so volto-datablocks hashes match the preloaded entry on SSR.
-        connector_data["payload"]["data_query"] = list(rebuilt)
+    replaced = {entry["i"] for entry in additions}
+    rebuilt = [
+        entry
+        for entry in (getattr(raw_virtual, "data_query", None) or ())
+        if entry.get("i") not in replaced
+    ] + additions
+    raw_virtual.data_query = rebuilt
+    raw_virtual._v_virtual_overrides = getattr(
+        raw_virtual, "_v_virtual_overrides", frozenset()
+    ) | {"data_query"}
+    # Keep the preload's echoed data_query aligned with virtual.data_query
+    # so volto-datablocks hashes match the preloaded entry on SSR.
+    connector_data["payload"]["data_query"] = list(rebuilt)
 
 
 def preload_entity_row(container, virtual, request, resolution):
