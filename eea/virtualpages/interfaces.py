@@ -75,6 +75,7 @@ class IVirtualPagesBehavior(model.Schema):
             "virtual_id_parameter",
             "virtual_id_pattern",
             "virtual_known_ids",
+            "virtual_derived_parameters",
         ],
     )
 
@@ -120,6 +121,18 @@ class IVirtualPagesBehavior(model.Schema):
             "Virtual IDs absent from this file return 404 without querying Discodata."
         ),
         required=False,
+    )
+
+    virtual_derived_parameters = schema.List(
+        title=_("Derived parameters"),
+        description=_(
+            "Optional list of entity-row column names copied into the virtual "
+            "page's filters on plain page requests (e.g. `code_2000`, `site_name`). "
+            "The container's SQL must return at most one row per virtual ID."
+        ),
+        value_type=schema.TextLine(),
+        required=False,
+        default=[],
     )
 
 

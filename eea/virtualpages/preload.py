@@ -1,21 +1,27 @@
-"""Entity-row loading via eea.api.dataconnector's connector-data expander."""
+"""Entity-row preloading and derived-parameter injection via eea.api.dataconnector."""
 
 from contextlib import contextmanager
 
 from Acquisition import aq_base
 from plone.restapi.interfaces import IExpandableElement
+from zExceptions import NotFound
 from zope.component import getMultiAdapter
 
+from eea.api.dataconnector.exceptions import BadGateway
 from eea.api.dataconnector.interfaces import IConnectorDataProvider
+from eea.virtualpages.interfaces import Resolution
+from eea.virtualpages.subscribers import DATA_QUERY_OPERATION
 
 _MISSING = object()
 
 
 def is_connector_container(container):
-    """Return True when ``container`` is configured as a Discodata connector."""
+    """Return True when ``container`` is a Discodata connector for virtual entities."""
+    raw = aq_base(container)
     return bool(
         IConnectorDataProvider.providedBy(container)
-        and getattr(aq_base(container), "sql_query", None)
+        and getattr(raw, "sql_query", None)
+        and getattr(raw, "virtual_id_parameter", None)
     )
 
 
@@ -28,16 +34,29 @@ def needs_cold_start_fallback(container):
     raw = aq_base(container)
     return bool(
         getattr(raw, "virtual_id_pattern", None)
-        and getattr(raw, "virtual_id_parameter", None)
         and getattr(raw, "virtual_known_ids", None) is None
         and is_connector_container(container)
     )
 
 
+def _is_plain_page_request(request):
+    if request.get("REQUEST_METHOD", "GET") != "GET":
+        return False
+    stack = request.get("TraversalRequestNameStack") or ()
+    return not any(segment.startswith("@") for segment in stack)
+
+
 @contextmanager
-def _isolated_request(request):
-    # Isolate the row lookup so incoming query params cannot alter it and
-    # PATCH/POST bodies stay intact.
+def _isolated_request(request, virtual):
+    # Isolate the row lookup so incoming query params or stale template filters
+    # for derived columns cannot alter it, and PATCH/POST bodies stay intact.
+    raw_virtual = aq_base(virtual)
+    derived = set(getattr(raw_virtual, "virtual_derived_parameters", None) or ())
+    saved_query = getattr(raw_virtual, "data_query", None)
+    if derived and saved_query:
+        raw_virtual.data_query = [
+            entry for entry in saved_query if entry.get("i") not in derived
+        ]
     form, body = request.form, request.other.get("BODY", _MISSING)
     request.form, request.other["BODY"] = {}, b""
     try:
@@ -48,22 +67,88 @@ def _isolated_request(request):
             del request.other["BODY"]
         else:
             request.other["BODY"] = body
+        if derived and saved_query:
+            raw_virtual.data_query = saved_query
 
 
-def load_entity_row(virtual, request):
-    """Load the entity row through the connector-data expander and store preload.
+def load_entity_row(virtual, request, *, store_preload=True):
+    """Load the entity row through the connector-data expander.
 
     Returns the ``connector-data`` dict when at least one row is found, or
-    ``None`` when the query returns no rows. Upstream gateway errors propagate.
+    ``None`` when the query returns no rows. When ``store_preload`` is True,
+    stores the result on ``aq_base(virtual).connector_data``. Upstream gateway
+    errors propagate.
     """
     connector = getMultiAdapter(
         (virtual, request), IExpandableElement, name="connector-data"
     )
-    with _isolated_request(request):
+    with _isolated_request(request, virtual):
         connector_data = connector(expand=True)["connector-data"]
 
     if not connector_data["data"]["results"]:
         return None
 
-    aq_base(virtual).connector_data = connector_data
+    if store_preload:
+        aq_base(virtual).connector_data = connector_data
     return connector_data
+
+
+def _apply_derived_parameters(container, virtual, connector_data):
+    columns = getattr(aq_base(container), "virtual_derived_parameters", None) or ()
+    if not columns:
+        return
+
+    results = connector_data["data"]["results"]
+    if not isinstance(results, dict):
+        return
+
+    raw_virtual = aq_base(virtual)
+    rebuilt = list(getattr(raw_virtual, "data_query", None) or ())
+    changed = False
+
+    for col in columns:
+        values = results.get(col)
+        if not isinstance(values, list) or not values:
+            continue
+        value = values[0]
+        if value is None or value == "":
+            continue
+        rebuilt = [entry for entry in rebuilt if entry.get("i") != col]
+        rebuilt.append(
+            {
+                "i": col,
+                "o": DATA_QUERY_OPERATION,
+                "v": [value],
+            }
+        )
+        changed = True
+
+    if changed:
+        raw_virtual.data_query = rebuilt
+        raw_virtual._v_virtual_overrides = getattr(
+            raw_virtual, "_v_virtual_overrides", frozenset()
+        ) | {"data_query"}
+        # Keep the preload's echoed data_query aligned with virtual.data_query
+        # so volto-datablocks hashes match the preloaded entry on SSR.
+        connector_data["payload"]["data_query"] = list(rebuilt)
+
+
+def preload_entity_row(container, virtual, request, resolution):
+    """Load and attach the entity row during traversal when applicable."""
+    plain_page = _is_plain_page_request(request)
+
+    if resolution is Resolution.KNOWN:
+        if not plain_page or not is_connector_container(container):
+            return
+        connector_data = load_entity_row(virtual, request, store_preload=True)
+        if connector_data is None:
+            raise BadGateway(f"Known virtual ID {virtual.id!r} returned no entity row")
+        _apply_derived_parameters(container, virtual, connector_data)
+        return
+
+    if resolution is Resolution.UNDECIDED and needs_cold_start_fallback(container):
+        connector_data = load_entity_row(virtual, request, store_preload=plain_page)
+        if connector_data is None:
+            raise NotFound(container, virtual.id, request)
+        if plain_page:
+            _apply_derived_parameters(container, virtual, connector_data)

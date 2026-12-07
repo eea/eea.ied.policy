@@ -80,7 +80,7 @@ class TestKnownIdsRefreshHttp(VirtualPagesHttpBase):
         self.assertIn("last_success_at", status)
 
         # Visitor requests now resolve against the written known-ID file.
-        with FakeDiscodata() as visitor_fake:
+        with FakeDiscodata(rows=[{"id_eunis": "1435"}]) as visitor_fake:
             self.assertEqual(self.client.api_get("/species/9999").status_code, 404)
             self.assertEqual(len(visitor_fake.calls), 0)
             self.assertEqual(self.client.api_get("/species/1435").status_code, 200)
@@ -165,14 +165,14 @@ class TestKnownIdsRefreshHttp(VirtualPagesHttpBase):
                 self.assertTrue(status["last_failure_at"])
                 self.assertEqual(status["last_failure_reason"], resp.json["reason"])
 
-                with FakeDiscodata() as visitor_fake:
-                    self.assertEqual(
-                        self.client.api_get("/species/1435").status_code, 200
-                    )
+                with FakeDiscodata(rows=[{"id_eunis": "1435"}]) as visitor_fake:
                     self.assertEqual(
                         self.client.api_get("/species/9999").status_code, 404
                     )
                     self.assertEqual(len(visitor_fake.calls), 0)
+                    self.assertEqual(
+                        self.client.api_get("/species/1435").status_code, 200
+                    )
 
     def test_refresh_updates_resolver_without_restart(self):
         with FakeDiscodata(responder=_paged_responder("id_eunis", ["1435", "2000"])):
@@ -180,21 +180,22 @@ class TestKnownIdsRefreshHttp(VirtualPagesHttpBase):
                 self.editor.api_post("/species/@virtual-ids-refresh").status_code, 200
             )
 
-        with FakeDiscodata() as visitor_fake:
-            self.assertEqual(self.client.api_get("/species/2000").status_code, 200)
+        rows = [{"id_eunis": "1435"}, {"id_eunis": "2000"}, {"id_eunis": "3000"}]
+        with FakeDiscodata(rows=rows) as visitor_fake:
             self.assertEqual(self.client.api_get("/species/3000").status_code, 404)
             self.assertEqual(len(visitor_fake.calls), 0)
+            self.assertEqual(self.client.api_get("/species/2000").status_code, 200)
 
         with FakeDiscodata(responder=_paged_responder("id_eunis", ["1435", "3000"])):
             self.assertEqual(
                 self.editor.api_post("/species/@virtual-ids-refresh").status_code, 200
             )
 
-        with FakeDiscodata() as visitor_fake:
+        with FakeDiscodata(rows=rows) as visitor_fake:
             self.assertEqual(self.client.api_get("/species/2000").status_code, 404)
+            self.assertEqual(len(visitor_fake.calls), 0)
             self.assertEqual(self.client.api_get("/species/3000").status_code, 200)
             self.assertEqual(self.client.api_get("/species/1435").status_code, 200)
-            self.assertEqual(len(visitor_fake.calls), 0)
 
     def test_each_refresh_logs_one_line_with_outcome(self):
         with (
