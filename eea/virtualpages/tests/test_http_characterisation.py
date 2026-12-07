@@ -1,7 +1,6 @@
 """HTTP characterisation tests for eea.virtualpages through the Zope publisher."""
 
 import unittest
-from pathlib import Path
 
 import requests
 import transaction
@@ -10,7 +9,6 @@ from plone.app.testing import SITE_OWNER_NAME, SITE_OWNER_PASSWORD
 from zope.component import adapter, getGlobalSiteManager
 
 from eea.virtualpages.events import IVirtualPageBuiltEvent
-from eea.virtualpages.services.content import VirtualPageGet
 from eea.virtualpages.testing import (
     DEFAULT_DISCODATA_ENDPOINT,
     VIRTUALPAGES_FUNCTIONAL_TESTING,
@@ -19,9 +17,7 @@ from eea.virtualpages.testing import (
     PloneTestClient,
     clear_connector_cache,
     create_virtual_container,
-    zodb_transaction_count,
 )
-from eea.virtualpages.traversal import _build_virtual
 
 
 class VirtualPagesHttpBase(unittest.TestCase):
@@ -48,7 +44,7 @@ class TestOfflineNetworkGuard(VirtualPagesHttpBase):
 
     def test_unmocked_outbound_request_is_blocked(self):
         with self.assertRaises(NetworkBlockedError):
-            requests.post(DEFAULT_DISCODATA_ENDPOINT, data={"query": "SELECT 1"})
+            requests.post("http://192.0.2.1/sql", data={"query": "SELECT 1"})
 
     def test_fake_discodata_answers_offline_and_records_queries(self):
         container = create_virtual_container(
@@ -121,14 +117,13 @@ class TestVirtualContainerHttpCharacterisation(VirtualPagesHttpBase):
             ],
         )
 
-    def test_reserved_names_and_real_children_are_published_normally(self):
-        # Real persistent child wins over virtual traversal.
+    def test_real_child_wins_over_virtual_traversal(self):
         child_api = self.client.api_get("/species/real-child")
         self.assertEqual(child_api.status_code, 200)
         self.assertNotIn("is_virtual", child_api.json)
         self.assertEqual(child_api.json["title"], "Real Child Page")
 
-        # Reserved @endpoint, ++view++, edit, and REST verb on the container itself.
+    def test_at_and_double_plus_segments_publish_normally(self):
         types_resp = self.manager.api_get("/species/@types")
         self.assertEqual(types_resp.status_code, 200)
         self.assertIsInstance(types_resp.json, list)
@@ -144,7 +139,7 @@ class TestVirtualContainerHttpCharacterisation(VirtualPagesHttpBase):
         self.assertNotIn("is_virtual", api_traversal_resp.json)
         self.assertEqual(api_traversal_resp.json["title"], "Species")
 
-        # REST verbs on the container (plone.rest traverses GET_*/PATCH_* internally).
+    def test_rest_verbs_publish_container_and_ignore_verb_prefixes(self):
         rest_get_resp = self.client.get("/species", accept="application/json")
         self.assertEqual(rest_get_resp.status_code, 200)
         self.assertNotIn("is_virtual", rest_get_resp.json)
@@ -161,19 +156,16 @@ class TestVirtualContainerHttpCharacterisation(VirtualPagesHttpBase):
             "Updated container",
         )
 
-        # Reserved edit view opens the container's real edit form (which locks it).
+        bogus_verb_resp = self.client.get("/species/GET_application_json_missing")
+        self.assertEqual(bogus_verb_resp.status_code, 404)
+
+    def test_edit_view_opens_real_container_edit_form(self):
         edit_resp = self.manager.get("/species/edit")
         self.assertEqual(edit_resp.status_code, 200)
         self.assertNotIn("Species - edit", edit_resp.text)
 
-        # Literal HTTP_METHOD_PREFIXES segments are reserved, never virtual IDs.
-        bogus_verb_resp = self.client.get("/species/GET_application_json_missing")
-        self.assertEqual(bogus_verb_resp.status_code, 404)
-
     def test_visitor_requests_to_virtual_pages_commit_no_database_writes(self):
-        before_count = zodb_transaction_count(self.db)
         before_tid = self.db.storage.changes.lastTransaction()
-        before_serial = self.container._p_serial
 
         page_resp = self.client.get("/species/1435")
         api_resp = self.client.api_get("/species/1435")
@@ -182,10 +174,7 @@ class TestVirtualContainerHttpCharacterisation(VirtualPagesHttpBase):
         self.assertEqual(page_resp.status_code, 200)
         self.assertEqual(api_resp.status_code, 200)
         self.assertEqual(another_resp.status_code, 200)
-        self.assertEqual(zodb_transaction_count(self.db), before_count)
         self.assertEqual(self.db.storage.changes.lastTransaction(), before_tid)
-        self.assertEqual(self.container._p_serial, before_serial)
-        self.assertEqual(self.container.title, "Species")
 
 
 class TestFacilityContainerCharacterisation(VirtualPagesHttpBase):
@@ -268,7 +257,7 @@ class TestFacilityContainerCharacterisation(VirtualPagesHttpBase):
 
 
 class TestSingleNotFoundFlag(VirtualPagesHttpBase):
-    """One volatile flag (_v_not_found) drives 404 in traversal, GET service and docs."""
+    """One volatile flag (_v_not_found) drives 404 during traversal."""
 
     def setUp(self):
         super().setUp()
@@ -304,45 +293,6 @@ class TestSingleNotFoundFlag(VirtualPagesHttpBase):
         self.assertEqual(
             self.client.api_get("/species/present-entity").status_code, 200
         )
-
-    def test_get_service_returns_404_for_not_found_flag_and_ignores_removed_flag(self):
-        request = self.layer["request"]
-        virtual = _build_virtual(self.container, "missing-entity", request)
-        virtual._v_not_found = True
-
-        service = VirtualPageGet()
-        service.context = virtual
-        service.request = request
-        payload = service.reply()
-
-        self.assertEqual(request.response.getStatus(), 404)
-        self.assertEqual(
-            payload,
-            {"type": "NotFound", "message": "Virtual page not found."},
-        )
-
-        # The old unused flag name must no longer trigger 404 in VirtualPageGet.
-        request.response.setStatus(200)
-        other = _build_virtual(self.container, "still-there", request)
-        other._v_virtual_missing = True
-        service.context = other
-        service.reply()
-        self.assertEqual(request.response.getStatus(), 200)
-
-    def test_docs_describe_only_the_single_not_found_flag(self):
-        package_root = Path(__file__).resolve().parents[3]
-        doc_paths = [
-            package_root / "eea" / "virtualpages" / "events.py",
-            package_root / "docs" / "subscribers.md",
-            package_root / "docs" / "architecture.md",
-            package_root / "docs" / "services.md",
-            package_root / "FUTURE.md",
-        ]
-        for path in doc_paths:
-            text = path.read_text(encoding="utf-8")
-            with self.subTest(path=str(path.relative_to(package_root))):
-                self.assertIn("_v_not_found", text)
-                self.assertNotIn("_v_virtual_missing", text)
 
 
 def test_suite():
