@@ -11,7 +11,7 @@ from eea.api.dataconnector.exceptions import (
 )
 from eea.virtualpages.interfaces import IVirtualPage
 from eea.virtualpages.refresh import format_failure_reason, refresh_known_ids
-from eea.virtualpages.services.content import _allow_header
+from eea.virtualpages.services.content import virtual_page_not_allowed
 
 
 class VirtualIdsRefreshPost(Service):
@@ -19,14 +19,9 @@ class VirtualIdsRefreshPost(Service):
 
     def reply(self):
         if IVirtualPage.providedBy(self.context):
-            self.request.response.setStatus(405)
-            _allow_header(self.request.response)
-            return {
-                "error": {
-                    "type": "MethodNotAllowed",
-                    "message": "POST @virtual-ids-refresh is not allowed on a virtual page.",
-                }
-            }
+            return virtual_page_not_allowed(
+                self.request.response, "POST @virtual-ids-refresh"
+            )
 
         alsoProvides(self.request, IDisableCSRFProtection)
         try:
