@@ -7,7 +7,8 @@ from unittest.mock import patch
 import requests
 import transaction
 
-from eea.virtualpages.refresh import MAX_KNOWN_IDS_ENV, get_refresh_status
+from eea.virtualpages.refresh import MAX_KNOWN_IDS_ENV
+from eea.virtualpages.status import get_refresh_status
 from eea.virtualpages.testing import (
     FakeDiscodata,
     FakeDiscodataResponse,
