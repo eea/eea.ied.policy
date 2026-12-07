@@ -195,10 +195,29 @@ class TestEntityResolverHttp(VirtualPagesHttpBase):
         )
         self.assertEqual(patch_resp.status_code, 204)
 
-        container_data = self.client.api_get("/species").json
+        container_data = self.manager.api_get("/species").json
         self.assertEqual(container_data["description"], "Edited via virtual URL")
         self.assertEqual(container_data["virtual_id_pattern"], r"\d+")
         self.assertIsNotNone(container_data["virtual_known_ids"])
+
+    def test_known_id_file_is_restricted_to_editors(self):
+        self._create_species(known_ids=["1435", "2000"])
+
+        anon_container = self.client.api_get("/species")
+        self.assertEqual(anon_container.status_code, 200)
+        self.assertNotIn("virtual_known_ids", anon_container.json)
+
+        anon_download = self.client.get("/species/@@download/virtual_known_ids")
+        self.assertIn(anon_download.status_code, (302, 401, 403, 404))
+        self.assertNotIn(b"1435", anon_download.body)
+
+        manager_container = self.manager.api_get("/species")
+        self.assertEqual(manager_container.status_code, 200)
+        self.assertIsNotNone(manager_container.json["virtual_known_ids"])
+
+        manager_download = self.manager.get("/species/@@download/virtual_known_ids")
+        self.assertEqual(manager_download.status_code, 200)
+        self.assertEqual(manager_download.body, b"1435\n2000\n")
 
     def test_custom_entity_resolver_adapter_overrides_default(self):
         @implementer(IEntityResolver)

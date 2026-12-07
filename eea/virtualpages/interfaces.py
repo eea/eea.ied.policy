@@ -3,6 +3,7 @@
 import re
 from enum import Enum
 
+from plone.autoform import directives as form
 from plone.autoform.interfaces import IFormFieldProvider
 from plone.dexterity.interfaces import IDexterityContent
 from plone.namedfile.field import NamedBlobFile
@@ -109,6 +110,7 @@ class IVirtualPagesBehavior(model.Schema):
         constraint=_is_valid_regex,
     )
 
+    form.read_permission(virtual_known_ids="cmf.ModifyPortalContent")
     virtual_known_ids = NamedBlobFile(
         title=_("Known-ID file"),
         description=_(
