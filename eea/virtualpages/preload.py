@@ -26,11 +26,6 @@ def is_connector_container(container):
 
 
 def needs_cold_start_fallback(container):
-    """Return True when an undecided container opted into the cold-start fallback.
-
-    Opt-in rule: the container has an ID pattern, has no known-ID file yet,
-    and is configured as a Discodata connector.
-    """
     raw = aq_base(container)
     return bool(
         getattr(raw, "virtual_id_pattern", None)
@@ -62,6 +57,14 @@ def _isolated_request(request):
             request.other["BODY"] = body
 
 
+def _set_data_query(virtual, entries):
+    raw_virtual = aq_base(virtual)
+    raw_virtual.data_query = entries
+    raw_virtual._v_virtual_overrides = getattr(
+        raw_virtual, "_v_virtual_overrides", frozenset()
+    ) | {"data_query"}
+
+
 def _drop_derived_filters(virtual):
     raw_virtual = aq_base(virtual)
     derived = set(getattr(raw_virtual, "virtual_derived_parameters", None) or ())
@@ -70,26 +73,19 @@ def _drop_derived_filters(virtual):
         return
     cleaned = [entry for entry in current if entry.get("i") not in derived]
     if len(cleaned) != len(current):
-        raw_virtual.data_query = cleaned
-        raw_virtual._v_virtual_overrides = getattr(
-            raw_virtual, "_v_virtual_overrides", frozenset()
-        ) | {"data_query"}
+        _set_data_query(virtual, cleaned)
 
 
 def load_entity_row(virtual, request, *, store_preload=True):
-    """Load the entity row through the connector-data expander.
-
-    Returns the ``connector-data`` dict when at least one row is found, or
-    ``None`` when the query returns no rows. When ``store_preload`` is True,
-    stores the result on ``aq_base(virtual).connector_data``. Upstream gateway
-    errors propagate.
-    """
-    _drop_derived_filters(virtual)
+    """Load the entity row through the connector-data expander."""
     connector = getMultiAdapter(
         (virtual, request), IExpandableElement, name="connector-data"
     )
     with _isolated_request(request):
         connector_data = connector(expand=True)["connector-data"]
+
+    if connector_data["data"]["metadata"].get("discodata_errors"):
+        raise BadGateway(f"Discodata reported errors for virtual ID {virtual.id!r}")
 
     if not connector_data["data"]["results"]:
         return None
@@ -127,10 +123,7 @@ def _apply_derived_parameters(container, virtual, connector_data):
         for entry in (getattr(raw_virtual, "data_query", None) or ())
         if entry.get("i") not in replaced
     ] + additions
-    raw_virtual.data_query = rebuilt
-    raw_virtual._v_virtual_overrides = getattr(
-        raw_virtual, "_v_virtual_overrides", frozenset()
-    ) | {"data_query"}
+    _set_data_query(virtual, rebuilt)
     # Keep the preload's echoed data_query aligned with virtual.data_query
     # so volto-datablocks hashes match the preloaded entry on SSR.
     connector_data["payload"]["data_query"] = list(rebuilt)
@@ -138,10 +131,14 @@ def _apply_derived_parameters(container, virtual, connector_data):
 
 def preload_entity_row(container, virtual, request, resolution):
     """Load and attach the entity row during traversal when applicable."""
+    if not is_connector_container(container):
+        return
+
+    _drop_derived_filters(virtual)
     plain_page = _is_plain_page_request(request)
 
     if resolution is Resolution.KNOWN:
-        if not plain_page or not is_connector_container(container):
+        if not plain_page:
             return
         connector_data = load_entity_row(virtual, request, store_preload=True)
         if connector_data is None:
