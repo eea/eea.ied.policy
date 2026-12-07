@@ -22,7 +22,7 @@ from zope.interface import alsoProvides, implementer
 from zope.publisher.interfaces import IPublishTraverse
 from zope.publisher.interfaces.browser import IBrowserRequest
 
-from eea.virtualpages.events import VirtualPageBuiltEvent
+from eea.virtualpages.events import NOT_FOUND_FLAG, VirtualPageBuiltEvent
 from eea.virtualpages.interfaces import (
     IVirtualPage,
     IVirtualPagesBehavior,
@@ -82,8 +82,7 @@ def _build_virtual(template, name, request):
     event = VirtualPageBuiltEvent(template, wrapped, name, request)
     notify(event)
 
-    not_found = getattr(virtual, "_v_not_found", False)
-    if not_found:
+    if getattr(virtual, NOT_FOUND_FLAG, False):
         raise NotFound()
 
     # Stash the set of fields that we (or subscribers) virtualized; the

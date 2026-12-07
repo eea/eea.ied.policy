@@ -9,7 +9,7 @@ adapter specificity.
 `VirtualPageGet` (subclass of `plone.restapi.services.content.get.ContentGet`).
 
 Behaviour:
-1. If `_v_virtual_missing` is truthy → `404 NotFound`.
+1. If `_v_not_found` is truthy → `404 NotFound`.
 2. Compute deterministic ETag from
    `template._p_serial + virtual_id + sorted(overrides)`.
 3. If `If-None-Match` matches → `304 Not Modified`.
