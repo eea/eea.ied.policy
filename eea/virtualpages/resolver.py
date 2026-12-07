@@ -6,7 +6,6 @@ import re
 from array import array
 from bisect import bisect_left
 from functools import lru_cache
-from io import BytesIO
 from threading import Lock
 
 from Acquisition import aq_base
@@ -21,7 +20,6 @@ from eea.virtualpages.interfaces import (
 
 logger = logging.getLogger(__name__)
 
-_ZODB_INITIAL_SERIAL = b"\x00" * 8
 _UTF8_BOM = b"\xef\xbb\xbf"
 _index_cache = {}
 _index_lock = Lock()
@@ -42,29 +40,15 @@ class KnownIdIndex:
         return len(self._hashes)
 
     def __contains__(self, virtual_id):
-        if not isinstance(virtual_id, str) or not virtual_id:
-            return False
         target = _hash_id(virtual_id.encode("utf-8"))
         pos = bisect_left(self._hashes, target)
         return pos < len(self._hashes) and self._hashes[pos] == target
 
 
-def _open_known_ids_stream(known_ids_file):
-    opener = getattr(known_ids_file, "open", None)
-    if callable(opener):
-        return opener("r")
-    data = getattr(known_ids_file, "data", b"") or b""
-    if isinstance(data, str):
-        data = data.encode("utf-8")
-    return BytesIO(data)
-
-
 def _build_index(known_ids_file):
     hashes = set()
-    with _open_known_ids_stream(known_ids_file) as stream:
+    with known_ids_file.open() as stream:
         for idx, raw_line in enumerate(stream):
-            if isinstance(raw_line, str):
-                raw_line = raw_line.encode("utf-8")
             if idx == 0 and raw_line.startswith(_UTF8_BOM):
                 raw_line = raw_line[len(_UTF8_BOM) :]
             line = raw_line.rstrip(b"\r\n")
@@ -73,40 +57,17 @@ def _build_index(known_ids_file):
     return KnownIdIndex(sorted(hashes))
 
 
-def _committed_serial(obj):
-    serial = getattr(obj, "_p_serial", None)
-    if not serial or serial == _ZODB_INITIAL_SERIAL:
-        return None
-    return serial
-
-
 def _file_revision(known_ids_file):
-    """Return a revision token for a committed file without opening its blob."""
-    file_serial = _committed_serial(known_ids_file)
-    blob = getattr(known_ids_file, "_blob", None)
-    blob_serial = _committed_serial(blob) if blob is not None else None
-    if file_serial is None and blob_serial is None:
+    oid = known_ids_file._p_oid
+    if oid is None:
         return None
-    return (
-        getattr(known_ids_file, "_p_oid", None),
-        file_serial,
-        getattr(blob, "_p_oid", None) if blob is not None else None,
-        blob_serial,
-        getattr(known_ids_file, "_modified", None),
-    )
-
-
-def _container_key(container):
-    get_path = getattr(container, "getPhysicalPath", None)
-    if callable(get_path):
-        return "/".join(get_path())
-    return None
+    return oid, known_ids_file._p_serial
 
 
 def _get_index(container, known_ids_file):
-    key = _container_key(container)
+    key = "/".join(container.getPhysicalPath())
     revision = _file_revision(known_ids_file)
-    if key is None or revision is None:
+    if revision is None:
         return _build_index(known_ids_file)
 
     with _index_lock:
