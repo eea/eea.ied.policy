@@ -1,8 +1,10 @@
 """Entity-row loading via eea.api.dataconnector's connector-data expander."""
 
+from contextlib import contextmanager
+
 from Acquisition import aq_base
 from plone.restapi.interfaces import IExpandableElement
-from zope.component import queryMultiAdapter
+from zope.component import getMultiAdapter
 
 from eea.api.dataconnector.interfaces import IConnectorDataProvider
 
@@ -32,45 +34,35 @@ def needs_cold_start_fallback(container):
     )
 
 
+@contextmanager
+def _isolated_request(request):
+    # Isolate the row lookup so incoming query params cannot alter it and
+    # PATCH/POST bodies stay intact.
+    form, body = request.form, request.other.get("BODY", _MISSING)
+    request.form, request.other["BODY"] = {}, b""
+    try:
+        yield
+    finally:
+        request.form = form
+        if body is _MISSING:
+            del request.other["BODY"]
+        else:
+            request.other["BODY"] = body
+
+
 def load_entity_row(virtual, request):
     """Load the entity row through the connector-data expander and store preload.
 
     Returns the ``connector-data`` dict when at least one row is found, or
     ``None`` when the query returns no rows. Upstream gateway errors propagate.
     """
-    connector = queryMultiAdapter(
+    connector = getMultiAdapter(
         (virtual, request), IExpandableElement, name="connector-data"
     )
-    if connector is None:
-        return None
+    with _isolated_request(request):
+        connector_data = connector(expand=True)["connector-data"]
 
-    # Isolate the entity-row lookup from incoming request form/body so query
-    # parameters cannot alter the row check and PATCH/POST bodies stay intact.
-    saved_body = request.get("BODY", _MISSING)
-    saved_form = getattr(request, "form", None)
-    if saved_body is not _MISSING:
-        request["BODY"] = ""
-    if saved_form is not None:
-        request.form = {}
-    try:
-        result = connector(expand=True)
-    finally:
-        if saved_body is _MISSING:
-            other = getattr(request, "other", None)
-            if isinstance(other, dict):
-                other.pop("BODY", None)
-        else:
-            request["BODY"] = saved_body
-        if saved_form is not None:
-            request.form = saved_form
-
-    connector_data = result.get("connector-data") if isinstance(result, dict) else None
-    results = (
-        connector_data.get("data", {}).get("results")
-        if isinstance(connector_data, dict)
-        else None
-    )
-    if not results:
+    if not connector_data["data"]["results"]:
         return None
 
     aq_base(virtual).connector_data = connector_data
