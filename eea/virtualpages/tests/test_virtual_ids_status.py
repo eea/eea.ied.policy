@@ -55,7 +55,7 @@ class TestVirtualIdsStatusAndCountersHttp(VirtualPagesHttpBase):
             {
                 "configured": False,
                 "id_pattern": None,
-                "file_size": None,
+                "known_id_file_size": None,
                 "id_count": None,
                 "last_success_at": None,
                 "last_success_count": None,
@@ -81,7 +81,7 @@ class TestVirtualIdsStatusAndCountersHttp(VirtualPagesHttpBase):
             self.assertTrue(body["configured"])
             self.assertEqual(body["id_pattern"], r"\d+")
             self.assertEqual(body["id_count"], 3)
-            self.assertEqual(body["file_size"], len(b"1435\n2000\n3000\n"))
+            self.assertEqual(body["known_id_file_size"], len(b"1435\n2000\n3000\n"))
             self.assertEqual(body["last_success_count"], 3)
             self.assertTrue(body["last_success_at"])
             self.assertIsNone(body["last_failure_at"])
@@ -100,7 +100,7 @@ class TestVirtualIdsStatusAndCountersHttp(VirtualPagesHttpBase):
         body = resp.json
         self.assertTrue(body["configured"])
         self.assertEqual(body["id_count"], 2)
-        self.assertEqual(body["file_size"], len(b"1435\n2000\n"))
+        self.assertEqual(body["known_id_file_size"], len(b"1435\n2000\n"))
         self.assertIsNone(body["last_success_at"])
         self.assertIsNone(body["last_success_count"])
 

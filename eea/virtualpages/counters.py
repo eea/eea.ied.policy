@@ -8,7 +8,7 @@ from threading import Lock
 logger = logging.getLogger(__name__)
 
 DEFAULT_LOG_INTERVAL = 300.0
-_NAMES = ("known", "unknown", "malformed", "undecided")
+_OUTCOMES = ("known", "unknown", "malformed", "undecided")
 
 
 def _load_log_interval():
@@ -25,7 +25,7 @@ def _load_log_interval():
 LOG_INTERVAL = _load_log_interval()
 
 _lock = Lock()
-_counts = dict.fromkeys(_NAMES, 0)
+_counts = dict.fromkeys(_OUTCOMES, 0)
 _last_flushed = time.monotonic()
 
 
@@ -38,7 +38,7 @@ def record(outcome):
         now = time.monotonic()
         if now - _last_flushed >= LOG_INTERVAL:
             snapshot = dict(_counts)
-            for key in _NAMES:
+            for key in _OUTCOMES:
                 _counts[key] = 0
             _last_flushed = now
     if snapshot is not None:
@@ -55,6 +55,6 @@ def reset():
     """Reset the process-local counters and flush timestamp."""
     global _last_flushed
     with _lock:
-        for key in _NAMES:
+        for key in _OUTCOMES:
             _counts[key] = 0
         _last_flushed = time.monotonic()
