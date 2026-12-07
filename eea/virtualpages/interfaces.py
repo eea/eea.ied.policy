@@ -104,7 +104,9 @@ class IVirtualPagesBehavior(model.Schema):
         description=_(
             "Optional regular expression that a virtual ID must fully match "
             "(e.g. `\\d+` or `[A-Z]{2}\\d{7}`). IDs that do not match return "
-            "404 before consulting the known-ID file."
+            "404 before consulting the known-ID file. On a Discodata connector "
+            "container without a known-ID file yet, setting an ID pattern also "
+            "enables the cold-start row-query fallback until the first refresh."
         ),
         required=False,
         constraint=_is_valid_regex,

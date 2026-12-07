@@ -3,6 +3,11 @@ Changelog
 
 1.1-dev0 - (unreleased)
 ---------------------------
+* Add opt-in cold-start entity-row fallback in traversal for Discodata
+  connector containers with ``virtual_id_pattern`` and no known-ID file yet,
+  reusing ``connector-data`` for preload and propagating 502/504 upstream
+  failures uncached (refs #310349).
+  [eea]
 * Add read-only ``GET @virtual-ids-status`` service on virtual containers and
   periodic per-process resolver log counters for known, unknown, malformed and
   undecided answers (refs #310349).
