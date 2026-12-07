@@ -3,6 +3,7 @@
 import copy
 import json
 import socket
+import unittest
 from dataclasses import dataclass
 from unittest.mock import patch
 from urllib.parse import urlencode
@@ -31,6 +32,7 @@ from ZPublisher.utils import basic_auth_encode
 from ZPublisher.WSGIPublisher import publish_module
 
 from eea.api.dataconnector import breaker
+from eea.virtualpages.resolver import clear_index_cache
 
 ADAPTER_POST = "eea.api.dataconnector.adapter.requests.post"
 DEFAULT_DISCODATA_ENDPOINT = "https://discodata.eea.europa.eu/sql"
@@ -79,6 +81,8 @@ def create_virtual_container(
     title="Virtual container",
     virtual_pages_enabled=True,
     virtual_id_parameter=None,
+    virtual_id_pattern=None,
+    virtual_known_ids=None,
     sql_query=None,
     parameters=None,
     endpoint_url=DEFAULT_DISCODATA_ENDPOINT,
@@ -93,6 +97,10 @@ def create_virtual_container(
     )
     container.virtual_pages_enabled = virtual_pages_enabled
     container.virtual_id_parameter = virtual_id_parameter
+    if virtual_id_pattern is not None:
+        container.virtual_id_pattern = virtual_id_pattern
+    if virtual_known_ids is not None:
+        container.virtual_known_ids = virtual_known_ids
     if sql_query is not None:
         container.sql_query = sql_query
         container.endpoint_url = endpoint_url
@@ -178,6 +186,27 @@ VIRTUALPAGES_FUNCTIONAL_TESTING = FunctionalTesting(
     bases=(VIRTUALPAGES_FIXTURE,),
     name="VirtualPagesLayer:Functional",
 )
+
+
+class VirtualPagesHttpBase(unittest.TestCase):
+    """Shared functional test fixture with HTTP clients and clean caches."""
+
+    layer = VIRTUALPAGES_FUNCTIONAL_TESTING
+
+    def setUp(self):
+        self.app = self.layer["app"]
+        self.portal = self.layer["portal"]
+        self.db = self.layer["zodbDB"]
+        self.client = PloneTestClient(self.app, portal_id=self.portal.getId())
+        self.manager = PloneTestClient(
+            self.app,
+            portal_id=self.portal.getId(),
+            auth=(SITE_OWNER_NAME, SITE_OWNER_PASSWORD),
+        )
+        clear_connector_cache()
+        clear_index_cache()
+        self.addCleanup(clear_connector_cache)
+        self.addCleanup(clear_index_cache)
 
 
 class _ZopeWSGICaller:
