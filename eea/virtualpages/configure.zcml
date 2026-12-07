@@ -104,6 +104,9 @@
     <!-- Annotate the JSON payload with `is_virtual` + `virtual_id`. -->
     <adapter factory=".serializer.VirtualPageSerializer" />
 
+    <!-- Default entity resolver for virtual containers. -->
+    <adapter factory=".resolver.EntityResolver" />
+
     <subscriber handler=".subscribers.inject_virtual_id_param" />
     <subscriber handler=".subscribers.facility_inject_site_inspire_id" />
 
