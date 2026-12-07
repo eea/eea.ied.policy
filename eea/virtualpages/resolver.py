@@ -2,10 +2,7 @@
 
 import hashlib
 import logging
-import math
-import os
 import re
-import time
 from array import array
 from bisect import bisect_left
 from functools import lru_cache
@@ -15,6 +12,7 @@ from Acquisition import aq_base
 from zope.component import adapter
 from zope.interface import implementer
 
+from eea.virtualpages import counters
 from eea.virtualpages.interfaces import (
     IEntityResolver,
     IVirtualPagesContainer,
@@ -26,13 +24,6 @@ logger = logging.getLogger(__name__)
 _UTF8_BOM = b"\xef\xbb\xbf"
 _index_cache = {}
 _index_lock = Lock()
-
-DEFAULT_COUNTER_LOG_INTERVAL = 300.0
-COUNTER_LOG_INTERVAL_ENV = "VIRTUALPAGES_RESOLVER_LOG_INTERVAL"
-_COUNTER_NAMES = ("known", "unknown", "malformed", "undecided")
-_counter_lock = Lock()
-_counters = dict.fromkeys(_COUNTER_NAMES, 0)
-_counters_last_flushed = time.monotonic()
 
 
 def _hash_id(raw_bytes):
@@ -105,50 +96,6 @@ def known_id_count(container):
     return len(_get_index(container, known_ids_file))
 
 
-def _counter_log_interval():
-    raw = os.environ.get(COUNTER_LOG_INTERVAL_ENV)
-    if raw is None:
-        return DEFAULT_COUNTER_LOG_INTERVAL
-    try:
-        value = float(raw)
-    except ValueError:
-        return DEFAULT_COUNTER_LOG_INTERVAL
-    if not math.isfinite(value) or value < 0:
-        return DEFAULT_COUNTER_LOG_INTERVAL
-    return value
-
-
-def _record_resolution(outcome):
-    global _counters_last_flushed
-    interval = _counter_log_interval()
-    snapshot = None
-    with _counter_lock:
-        _counters[outcome] += 1
-        now = time.monotonic()
-        if now - _counters_last_flushed >= interval:
-            snapshot = dict(_counters)
-            for key in _COUNTER_NAMES:
-                _counters[key] = 0
-            _counters_last_flushed = now
-    if snapshot is not None:
-        logger.info(
-            "Entity resolver counts: known=%d unknown=%d malformed=%d undecided=%d",
-            snapshot["known"],
-            snapshot["unknown"],
-            snapshot["malformed"],
-            snapshot["undecided"],
-        )
-
-
-def reset_counters():
-    """Reset the process-local resolver counters and flush timestamp."""
-    global _counters_last_flushed
-    with _counter_lock:
-        for key in _COUNTER_NAMES:
-            _counters[key] = 0
-        _counters_last_flushed = time.monotonic()
-
-
 @lru_cache(maxsize=256)
 def _compile_pattern(pattern):
     try:
@@ -172,17 +119,17 @@ class EntityResolver:
         if pattern:
             compiled = _compile_pattern(pattern)
             if compiled is not None and compiled.fullmatch(virtual_id) is None:
-                _record_resolution("malformed")
+                counters.record("malformed")
                 return Resolution.UNKNOWN
 
         known_ids_file = getattr(raw, "virtual_known_ids", None)
         if known_ids_file is None:
-            _record_resolution("undecided")
+            counters.record("undecided")
             return Resolution.UNDECIDED
 
         index = _get_index(self.context, known_ids_file)
         if virtual_id in index:
-            _record_resolution("known")
+            counters.record("known")
             return Resolution.KNOWN
-        _record_resolution("unknown")
+        counters.record("unknown")
         return Resolution.UNKNOWN

@@ -1,6 +1,5 @@
 """HTTP tests for @virtual-ids-status and periodic resolver counters."""
 
-import os
 import unittest
 from unittest.mock import patch
 
@@ -8,7 +7,7 @@ import requests
 import transaction
 from plone.namedfile.file import NamedBlobFile
 
-from eea.virtualpages.resolver import COUNTER_LOG_INTERVAL_ENV
+from eea.virtualpages import counters
 from eea.virtualpages.testing import (
     FakeDiscodata,
     PloneTestClient,
@@ -157,7 +156,7 @@ class TestVirtualIdsStatusAndCountersHttp(VirtualPagesHttpBase):
 
         with (
             FakeDiscodata(),
-            self.assertNoLogs("eea.virtualpages.resolver", level="INFO"),
+            self.assertNoLogs("eea.virtualpages.counters", level="INFO"),
         ):
             self.assertEqual(self.client.api_get("/species/1435").status_code, 200)
             self.assertEqual(self.client.api_get("/species/9999").status_code, 404)
@@ -167,8 +166,8 @@ class TestVirtualIdsStatusAndCountersHttp(VirtualPagesHttpBase):
 
         with (
             FakeDiscodata(),
-            patch.dict(os.environ, {COUNTER_LOG_INTERVAL_ENV: "0"}),
-            self.assertLogs("eea.virtualpages.resolver", level="INFO") as logs,
+            patch.object(counters, "LOG_INTERVAL", 0.0),
+            self.assertLogs("eea.virtualpages.counters", level="INFO") as logs,
         ):
             self.assertEqual(self.client.api_get("/unconfigured/abc").status_code, 200)
 
@@ -181,8 +180,8 @@ class TestVirtualIdsStatusAndCountersHttp(VirtualPagesHttpBase):
 
         with (
             FakeDiscodata(),
-            patch.dict(os.environ, {COUNTER_LOG_INTERVAL_ENV: "0"}),
-            self.assertLogs("eea.virtualpages.resolver", level="INFO") as next_logs,
+            patch.object(counters, "LOG_INTERVAL", 0.0),
+            self.assertLogs("eea.virtualpages.counters", level="INFO") as next_logs,
         ):
             self.assertEqual(self.client.api_get("/species/1435").status_code, 200)
 

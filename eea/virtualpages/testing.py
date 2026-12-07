@@ -32,7 +32,8 @@ from ZPublisher.utils import basic_auth_encode
 from ZPublisher.WSGIPublisher import publish_module
 
 from eea.api.dataconnector import breaker
-from eea.virtualpages.resolver import clear_index_cache, reset_counters
+from eea.virtualpages import counters
+from eea.virtualpages.resolver import clear_index_cache
 
 ADAPTER_POST = "eea.api.dataconnector.adapter.requests.post"
 DEFAULT_DISCODATA_ENDPOINT = "https://discodata.eea.europa.eu/sql"
@@ -205,10 +206,10 @@ class VirtualPagesHttpBase(unittest.TestCase):
         )
         clear_connector_cache()
         clear_index_cache()
-        reset_counters()
+        counters.reset()
         self.addCleanup(clear_connector_cache)
         self.addCleanup(clear_index_cache)
-        self.addCleanup(reset_counters)
+        self.addCleanup(counters.reset)
 
 
 class _ZopeWSGICaller:
