@@ -1,9 +1,8 @@
 """Shared Plone functional test layer, HTTP client and fake Discodata endpoint."""
 
 import copy
-import http.client
 import json
-import urllib.request
+import socket
 from dataclasses import dataclass
 from unittest.mock import patch
 from urllib.parse import urlencode
@@ -23,7 +22,6 @@ from plone.app.testing import (
 )
 from plone.memoize.interfaces import ICacheChooser
 from plone.testing import zope
-from urllib3.connectionpool import HTTPConnectionPool
 from webtest import TestApp
 from zope.component import queryUtility
 from zope.component.hooks import getSite, setSite
@@ -47,7 +45,8 @@ class NetworkBlockedError(RuntimeError):
     """Raised if any test tries to open an outbound network connection."""
 
 
-def _block_network(*args, **kwargs):
+def _block_network(sock, *args, **kwargs):
+    sock.close()
     raise NetworkBlockedError(
         "Outbound network access is disabled in tests; use FakeDiscodata."
     )
@@ -71,11 +70,6 @@ def clear_connector_cache():
     cache = chooser("eea.api.dataconnector.api.dataconnector._expand_connector_data")
     if hasattr(cache, "ramcache"):
         cache.ramcache.invalidateAll()
-
-
-def zodb_transaction_count(db):
-    """Return committed transaction count in the functional DemoStorage delta."""
-    return len(db.storage.changes._transactions)
 
 
 def create_virtual_container(
@@ -116,10 +110,8 @@ class VirtualPagesLayer(PloneSandboxLayer):
 
     def setUp(self):
         self._network_patches = [
-            patch.object(HTTPConnectionPool, "urlopen", _block_network),
-            patch.object(http.client.HTTPConnection, "connect", _block_network),
-            patch.object(http.client.HTTPSConnection, "connect", _block_network),
-            patch.object(urllib.request, "urlopen", _block_network),
+            patch.object(socket.socket, "connect", _block_network),
+            patch.object(socket.socket, "connect_ex", _block_network),
         ]
         for active in self._network_patches:
             active.start()
@@ -226,36 +218,24 @@ class PloneTestClient:
             path = f"{path}{sep}{urlencode(params, doseq=True)}"
         return path
 
-    def _headers(self, headers=None, accept=None, auth=None):
-        merged = dict(headers or {})
+    def _headers(self, accept=None):
+        headers = {}
         if accept is not None:
-            merged.setdefault("Accept", accept)
-        creds = self._auth if auth is None else auth
-        if creds:
-            merged["Authorization"] = basic_auth_encode(creds[0], creds[1])
-        return merged
+            headers["Accept"] = accept
+        if self._auth:
+            headers["Authorization"] = basic_auth_encode(self._auth[0], self._auth[1])
+        return headers
 
-    def request(
-        self,
-        method,
-        path,
-        *,
-        params=None,
-        headers=None,
-        body=None,
-        json_body=None,
-        accept=None,
-        auth=None,
-    ):
-        hdrs = self._headers(headers=headers, accept=accept, auth=auth)
-        payload = body
+    def request(self, method, path, *, params=None, json_body=None, accept=None):
+        headers = self._headers(accept=accept)
+        payload = None
         if json_body is not None:
             payload = json.dumps(json_body).encode("utf-8")
-            hdrs.setdefault("Content-Type", "application/json")
+            headers["Content-Type"] = "application/json"
         return self._test_app.request(
             self._url(path, params=params),
             method=method.upper(),
-            headers=hdrs,
+            headers=headers,
             body=payload,
             expect_errors=True,
         )
@@ -263,22 +243,12 @@ class PloneTestClient:
     def get(self, path, **kwargs):
         return self.request("GET", path, **kwargs)
 
-    def post(self, path, **kwargs):
-        return self.request("POST", path, **kwargs)
-
     def patch(self, path, **kwargs):
         return self.request("PATCH", path, **kwargs)
-
-    def delete(self, path, **kwargs):
-        return self.request("DELETE", path, **kwargs)
 
     def api_get(self, path, **kwargs):
         path = path if path.startswith("/") else f"/{path}"
         return self.get(f"/++api++{path}", accept="application/json", **kwargs)
-
-    def api_post(self, path, **kwargs):
-        path = path if path.startswith("/") else f"/{path}"
-        return self.post(f"/++api++{path}", accept="application/json", **kwargs)
 
 
 @dataclass
@@ -287,7 +257,6 @@ class DiscodataCall:
 
     endpoint: str
     data: dict
-    timeout: object
 
     @property
     def query(self):
@@ -320,7 +289,7 @@ class FakeDiscodata:
 
     def __call__(self, endpoint, data=None, timeout=None):
         sent = copy.deepcopy(dict(data or {}))
-        call = DiscodataCall(endpoint=endpoint, data=sent, timeout=timeout)
+        call = DiscodataCall(endpoint=endpoint, data=sent)
         self.calls.append(call)
         if self.responder is not None:
             reply = self.responder(call)
@@ -336,9 +305,6 @@ class FakeDiscodata:
     @property
     def queries(self):
         return [call.query for call in self.calls]
-
-    def reset(self):
-        self.calls.clear()
 
     def start(self):
         clear_connector_cache()
