@@ -157,6 +157,20 @@ class TestEntityResolverHttp(VirtualPagesHttpBase):
             self.assertEqual(self.client.api_get("/species/1435").status_code, 404)
             self.assertEqual(self.client.api_get("/species/2000").status_code, 200)
 
+    def test_ghost_eviction_does_not_rebuild_known_id_index(self):
+        container = self._create_species(known_ids=["1435"])
+
+        with FakeDiscodata(rows=[{"id_eunis": "1435"}]):
+            self.assertEqual(self.client.api_get("/species/1435").status_code, 200)
+
+            container.virtual_known_ids._p_invalidate()
+            container.virtual_known_ids._p_deactivate()
+            self.db.cacheMinimize()
+
+            with patch.object(Blob, "open", side_effect=AssertionError("blob re-read")):
+                self.assertEqual(self.client.api_get("/species/1435").status_code, 200)
+                self.assertEqual(self.client.api_get("/species/2000").status_code, 404)
+
     def test_pattern_only_container_rejects_malformed_and_passes_matching_ids(self):
         create_virtual_container(
             self.portal,

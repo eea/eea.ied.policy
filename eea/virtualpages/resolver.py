@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 _UTF8_BOM = b"\xef\xbb\xbf"
 _index_cache = {}
 _index_lock = Lock()
+_build_lock = Lock()
 
 
 def _hash_id(raw_bytes):
@@ -35,7 +36,11 @@ class KnownIdIndex:
     """Compact sorted 64-bit hash index (~8 bytes per virtual ID)."""
 
     def __init__(self, sorted_hashes):
-        self._hashes = array("Q", sorted_hashes)
+        self._hashes = (
+            sorted_hashes
+            if isinstance(sorted_hashes, array) and sorted_hashes.typecode == "Q"
+            else array("Q", sorted_hashes)
+        )
 
     def __len__(self):
         return len(self._hashes)
@@ -47,21 +52,33 @@ class KnownIdIndex:
 
 
 def _build_index(known_ids_file):
-    hashes = set()
+    hashes = array("Q")
     with known_ids_file.open() as stream:
         for idx, raw_line in enumerate(stream):
             if idx == 0 and raw_line.startswith(_UTF8_BOM):
                 raw_line = raw_line[len(_UTF8_BOM) :]
             line = raw_line.rstrip(b"\r\n")
             if line:
-                hashes.add(_hash_id(line))
-    return KnownIdIndex(sorted(hashes))
+                hashes.append(_hash_id(line))
+
+    if len(hashes) > 1:
+        ordered = sorted(hashes)
+        deduped = array("Q")
+        prev = None
+        for value in ordered:
+            if value != prev:
+                deduped.append(value)
+                prev = value
+        hashes = deduped
+    return KnownIdIndex(hashes)
 
 
 def _file_revision(known_ids_file):
     oid = known_ids_file._p_oid
     if oid is None:
         return None
+    # Activate a ZODB ghost before reading _p_serial, which otherwise reads zero.
+    known_ids_file._p_activate()
     return oid, known_ids_file._p_serial
 
 
@@ -76,10 +93,15 @@ def _get_index(container, known_ids_file):
         if cached is not None and cached[0] == revision:
             return cached[1]
 
-    index = _build_index(known_ids_file)
-    with _index_lock:
-        _index_cache[key] = (revision, index)
-    return index
+    with _build_lock:
+        with _index_lock:
+            cached = _index_cache.get(key)
+            if cached is not None and cached[0] == revision:
+                return cached[1]
+        index = _build_index(known_ids_file)
+        with _index_lock:
+            _index_cache[key] = (revision, index)
+        return index
 
 
 def clear_index_cache():
