@@ -3,6 +3,10 @@ Changelog
 
 1.1-dev0 - (unreleased)
 ---------------------------
+* Add offline Plone HTTP test seam, fake Discodata endpoint, characterisation
+  tests, and unify the missing virtual page flag to ``_v_not_found``
+  (refs #310349).
+  [eea]
 
 1.0 - (2026-08-18)
 ---------------------------
