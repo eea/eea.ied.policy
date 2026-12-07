@@ -1,7 +1,6 @@
 """Content services for virtual pages.
 
-* `VirtualPageGet`  — adds 404 hook (when `_v_not_found` is set)
-                      and ETag/If-None-Match support on top of the
+* `VirtualPageGet`  — adds ETag/If-None-Match support on top of the
                       standard ContentGet.
 * `VirtualPagePost` / `VirtualPageDelete` — return 405 because writes
                       to a transient proxy are nonsensical; redirect
@@ -13,8 +12,6 @@ from hashlib import sha1
 from Acquisition import aq_base, aq_inner, aq_parent
 from plone.restapi.services import Service
 from plone.restapi.services.content.get import ContentGet
-
-from eea.virtualpages.events import NOT_FOUND_FLAG
 
 
 def _allow_header(response):
@@ -59,18 +56,9 @@ def _compute_etag(virtual):
 
 
 class VirtualPageGet(ContentGet):
-    """GET on a virtual proxy: 404 hook + ETag."""
+    """GET on a virtual proxy: ETag / 304."""
 
     def reply(self):
-        # 404 hook — subscribers can mark a proxy as "no real
-        # underlying entity" (e.g. unknown id in external DB).
-        if getattr(aq_base(self.context), NOT_FOUND_FLAG, False):
-            self.request.response.setStatus(404)
-            return {
-                "type": "NotFound",
-                "message": "Virtual page not found.",
-            }
-
         # ETag / 304 short-circuit.
         etag = _compute_etag(self.context)
         if self.request.getHeader("If-None-Match") == etag:

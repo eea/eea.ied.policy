@@ -36,14 +36,14 @@ URL: /<container>/<id>[/sub-path]
    ├── inject_virtual_id_param   → updates `data_query`
    ├── enrich_<your-container>   → set title, description, custom attrs
    ├── event.set_field(name, v)  → mutate + register override
-   └── event.virtual._v_not_found = True         → triggers 404 in traversal / GET
+   └── event.virtual._v_not_found = True         → raises NotFound in traversal
        │
        ▼
   virtual._v_virtual_overrides = frozenset(...)   (id, title, virtual_pages_*, … + subscriber overrides)
        │
        ▼
   REST service dispatch:
-   ├── GET     → VirtualPageGet (404 hook + ETag + standard payload)
+   ├── GET     → VirtualPageGet (ETag + standard payload)
    ├── PATCH   → VirtualPagePatch (strip overrides, write to template)
    ├── POST    → 405
    ├── DELETE  → 405

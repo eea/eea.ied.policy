@@ -15,7 +15,7 @@ Example:
             return
         data = lookup(event.name)
         if data is None:
-            # Mark the virtual page as missing so traversal/GET returns 404.
+            # Mark the virtual page as missing so traversal raises NotFound (404).
             event.virtual._v_not_found = True
             return
         event.set_field("title", data["name"])

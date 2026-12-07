@@ -18,7 +18,7 @@ def enrich_my_container(event):
         return
     data = lookup(event.name)
     if data is None:
-        # Marks the virtual page as missing so traversal/GET returns 404.
+        # Marks the virtual page as missing so traversal raises NotFound (404).
         event.virtual._v_not_found = True
         return
     event.set_field("title", data["name"])
@@ -82,12 +82,7 @@ if behavior is None or behavior.virtual_id_parameter != "facilityLocalId":
 event.virtual._v_not_found = True
 ```
 
-Traversal raises `NotFound` (and GET returns HTTP 404):
-
-```json
-HTTP/1.1 404 Not Found
-{"type": "NotFound", "message": "Virtual page not found."}
-```
+Traversal raises `NotFound` (HTTP 404) before any view or REST service runs.
 
 ## Inspecting overrides downstream
 
