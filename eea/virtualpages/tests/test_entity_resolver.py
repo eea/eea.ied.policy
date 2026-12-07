@@ -154,7 +154,15 @@ class TestEntityResolverHttp(VirtualPagesHttpBase):
         self.assertEqual(self.client.api_get("/species/2000").status_code, 200)
 
     def test_pattern_only_container_rejects_malformed_and_passes_matching_ids(self):
-        self._create_species(pattern=r"\d+")
+        create_virtual_container(
+            self.portal,
+            "species",
+            title="Species",
+            virtual_id_parameter="id_eunis",
+            virtual_id_pattern=r"\d+",
+            sql_query="",
+        )
+        transaction.commit()
 
         self.assertEqual(self.client.api_get("/species/not-digits").status_code, 404)
         self.assertEqual(self.client.api_get("/species/1435").status_code, 200)

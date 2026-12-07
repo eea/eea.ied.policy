@@ -74,7 +74,21 @@ Pages behavior:
 Before building a virtual page, `VirtualPagesTraverse` adapts the
 container to `IEntityResolver` (`eea.virtualpages.interfaces`) and calls
 `resolve(virtual_id)` → `Resolution.KNOWN`, `UNKNOWN` (raises
-`NotFound`), or `UNDECIDED`. To replace the default resolver for a
+`NotFound`), or `UNDECIDED`.
+
+When `resolve(virtual_id)` returns `UNDECIDED` and the container has
+opted into the cold-start fallback — it has a `virtual_id_pattern`, no
+`virtual_known_ids` file yet, and is configured as a Discodata connector
+— traversal runs the container's own `connector-data` expander for the
+virtual ID after building the virtual page. If a row is returned it is
+attached as the virtual page's `connector_data` preload (served without
+a second Discodata query); if no row is returned traversal raises
+`NotFound`; upstream gateway failures propagate as 502/504 without being
+cached. Containers without a `virtual_id_pattern` (such as the legacy
+IED `facility` container) do not opt in and keep their previous
+behaviour.
+
+To replace the default resolver for a
 specific container, register a more specific adapter:
 
 ```python

@@ -31,6 +31,15 @@ from eea.virtualpages.interfaces import (
     Resolution,
 )
 
+try:
+    from eea.virtualpages.preload import (
+        load_entity_row,
+        needs_cold_start_fallback,
+    )
+except ImportError:
+    load_entity_row = None
+    needs_cold_start_fallback = None
+
 
 # Names that must NOT be intercepted: REST API verbs, Plone management views,
 # add/edit etc. Standard publication handles them.
@@ -135,8 +144,20 @@ class VirtualPagesTraverse(DexterityPublishTraverse):
         if real is not None:
             return real
 
+        resolution = None
         resolver = queryAdapter(self.context, IEntityResolver)
-        if resolver is not None and resolver.resolve(name) is Resolution.UNKNOWN:
+        if resolver is not None:
+            resolution = resolver.resolve(name)
+            if resolution is Resolution.UNKNOWN:
+                raise NotFound(self.context, name, request)
+
+        virtual = _build_virtual(self.context, name, request)
+        if (
+            resolution is Resolution.UNDECIDED
+            and needs_cold_start_fallback is not None
+            and needs_cold_start_fallback(self.context)
+            and load_entity_row(virtual, request) is None
+        ):
             raise NotFound(self.context, name, request)
 
-        return _build_virtual(self.context, name, request)
+        return virtual
