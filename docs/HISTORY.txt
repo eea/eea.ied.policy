@@ -3,6 +3,11 @@ Changelog
 
 1.1-dev0 - (unreleased)
 ---------------------------
+* Deployment note: existing sites with ``eea.virtualpages`` already installed
+  must re-import the ``rolemap`` GenericSetup step (or run a release upgrade
+  step) to grant ``eea.virtualpages: Refresh known IDs`` to
+  ``Site Administrator`` and ``Editor`` (refs #310349).
+  [eea]
 * Preload the entity row on plain page requests for known virtual IDs on
   Discodata connector containers (returning 502 if no row is found and
   skipping preload on ``@…`` sub-paths), and add ``virtual_derived_parameters``

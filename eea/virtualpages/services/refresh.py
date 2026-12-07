@@ -13,6 +13,20 @@ from eea.virtualpages.interfaces import IVirtualPage
 from eea.virtualpages.refresh import format_failure_reason, refresh_known_ids
 from eea.virtualpages.services.content import virtual_page_not_allowed
 
+_ERROR_STATUS = (
+    (GatewayTimeout, 504),
+    (DiscodataProviderError, 502),
+    (TooManyValuesError, 422),
+    (ValueError, 400),
+)
+
+
+def _error_status(err):
+    for exc_type, status in _ERROR_STATUS:
+        if isinstance(err, exc_type):
+            return status
+    return 500
+
 
 class VirtualIdsRefreshPost(Service):
     """POST @virtual-ids-refresh on a virtual container."""
@@ -26,16 +40,8 @@ class VirtualIdsRefreshPost(Service):
         alsoProvides(self.request, IDisableCSRFProtection)
         try:
             count = refresh_known_ids(self.context)
-        except (DiscodataProviderError, ValueError) as err:
-            if isinstance(err, GatewayTimeout):
-                http_status = 504
-            elif isinstance(err, DiscodataProviderError):
-                http_status = 502
-            elif isinstance(err, TooManyValuesError):
-                http_status = 422
-            else:
-                http_status = 400
-            self.request.response.setStatus(http_status)
+        except Exception as err:  # noqa: BLE001
+            self.request.response.setStatus(_error_status(err))
             return {"status": "error", "reason": format_failure_reason(err)}
 
         return {"status": "ok", "id_count": count}

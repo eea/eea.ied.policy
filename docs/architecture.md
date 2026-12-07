@@ -126,6 +126,26 @@ class MyResolver:
         return Resolution.KNOWN if exists(virtual_id) else Resolution.UNKNOWN
 ```
 
+## Configuration
+
+Environment variables controlling resolver refresh, logging, and paging:
+
+* `VIRTUALPAGES_MAX_KNOWN_IDS` (default `2000000`) — maximum number of
+  distinct IDs accepted during `@virtual-ids-refresh`; refreshes above
+  the cap fail with `422` and keep the previous file.
+* `VIRTUALPAGES_RESOLVER_LOG_INTERVAL` (default `300.0`, seconds) —
+  per-process interval for logging resolver outcome counters (`known`,
+  `unknown`, `malformed`, `undecided`). Read once at import; `0` logs on
+  every resolution.
+* `DISCODATA_DISTINCT_PAGE_SIZE` (default `10000`, read by
+  `eea.api.dataconnector`) — `nrOfHits` requested per page when fetching
+  distinct IDs from Discodata.
+
+**Memory:** each Zope process keeps a sorted 64-bit hash array of about
+8 bytes per ID (about 16 MB at the 2,000,000 cap). Building or replacing
+the index requires transient memory proportional to the ID count while
+sorting and deduplicating.
+
 ## Why a transient shallow copy
 
 * Editor wants ONE place to edit blocks → single template.

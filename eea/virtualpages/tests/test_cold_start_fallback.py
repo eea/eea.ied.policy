@@ -105,6 +105,12 @@ class TestColdStartFallbackHttp(VirtualPagesHttpBase):
         )
         self.assertEqual(len(fake.calls), 3)
 
+    def test_cold_start_discodata_errors_answer_returns_502_not_404(self):
+        with FakeDiscodata(responder=lambda call: {"errors": ["Invalid column"]}):
+            resp = self.client.api_get("/species/1435")
+
+        self.assertEqual(resp.status_code, 502)
+
     def test_malformed_id_returns_404_with_zero_discodata_calls(self):
         with FakeDiscodata(responder=_species_responder) as fake:
             self.assertEqual(self.client.get("/species/not-digits").status_code, 404)

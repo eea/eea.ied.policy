@@ -51,7 +51,7 @@ def build_virtual_ids_status(container):
     return {
         "configured": bool(pattern or known_ids_file is not None),
         "id_pattern": pattern,
-        "file_size": file_size,
+        "known_id_file_size": file_size,
         "id_count": known_id_count(container),
         "last_success_at": refresh.get("last_success_at"),
         "last_success_count": refresh.get("last_success_count"),

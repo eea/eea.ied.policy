@@ -37,6 +37,11 @@ _Avoid_: enumerator, existence check, gatekeeper
 The three answers of an entity resolver: the entity exists; it does not exist
 (the virtual page is not found); or the resolver cannot tell yet.
 
+**Malformed virtual ID**:
+A virtual ID that does not fully match the container's ID pattern; the entity
+resolver answers unknown without reading the known-ID file.
+_Avoid_: invalid ID
+
 **Known-ID set**:
 The set of virtual IDs an entity resolver currently treats as existing for one
 virtual container.

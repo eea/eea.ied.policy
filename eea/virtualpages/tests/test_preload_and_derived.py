@@ -144,6 +144,23 @@ class TestPreloadAndDerivedParametersHttp(VirtualPagesHttpBase):
 
         self.assertEqual(resp.status_code, 502)
 
+    def test_known_id_discodata_errors_answer_returns_502(self):
+        create_virtual_container(
+            self.portal,
+            "species",
+            title="Species",
+            virtual_id_parameter="id_eunis",
+            virtual_known_ids=_known_ids_file(["1435"]),
+            sql_query="SELECT * FROM [BISE].[latest].[species]",
+            parameters=[],
+        )
+        transaction.commit()
+
+        with FakeDiscodata(responder=lambda call: {"errors": ["Invalid column"]}):
+            resp = self.client.api_get("/species/1435")
+
+        self.assertEqual(resp.status_code, 502)
+
     def test_known_id_discodata_failure_returns_502_504_uncached_and_recovers(self):
         create_virtual_container(
             self.portal,
@@ -247,6 +264,60 @@ class TestPreloadAndDerivedParametersHttp(VirtualPagesHttpBase):
         self.assertEqual(
             resp.json["data"]["results"], {"id_eunis": ["1435"], "region": ["North"]}
         )
+
+    def test_stale_derived_filters_dropped_on_connector_data_for_known_and_cold_start(
+        self,
+    ):
+        stale_query = [
+            {
+                "i": "code_2000",
+                "o": "plone.app.querystring.operation.selection.is",
+                "v": ["stale"],
+            }
+        ]
+        known = create_virtual_container(
+            self.portal,
+            "habitats",
+            title="Habitats",
+            virtual_id_parameter="habitat_unique_id",
+            virtual_known_ids=_known_ids_file(["ANNEX1_8240"]),
+            virtual_derived_parameters=["code_2000"],
+            sql_query="SELECT * FROM [BISE].[latest].[Habitat_Information]",
+            parameters=["code_2000"],
+        )
+        known.data_query = list(stale_query)
+        cold = create_virtual_container(
+            self.portal,
+            "cold-habitats",
+            title="Cold Habitats",
+            virtual_id_parameter="habitat_unique_id",
+            virtual_id_pattern=r"ANNEX1_\d+",
+            virtual_derived_parameters=["code_2000"],
+            sql_query="SELECT * FROM [BISE].[latest].[Habitat_Information]",
+            parameters=["code_2000"],
+        )
+        cold.data_query = list(stale_query)
+        transaction.commit()
+
+        row = {"habitat_unique_id": "ANNEX1_8240", "code_2000": "8240"}
+        with FakeDiscodata(rows=[row]) as fake:
+            known_resp = self.client.api_get("/habitats/ANNEX1_8240/@connector-data")
+            cold_resp = self.client.api_get(
+                "/cold-habitats/ANNEX1_8240/@connector-data"
+            )
+
+        self.assertEqual(known_resp.status_code, 200)
+        self.assertEqual(cold_resp.status_code, 200)
+        self.assertEqual(
+            known_resp.json["data"]["results"],
+            {"habitat_unique_id": ["ANNEX1_8240"], "code_2000": ["8240"]},
+        )
+        self.assertEqual(
+            cold_resp.json["data"]["results"],
+            {"habitat_unique_id": ["ANNEX1_8240"], "code_2000": ["8240"]},
+        )
+        for sql in fake.queries:
+            self.assertNotIn("stale", sql)
 
     def test_virtual_derived_parameters_is_virtual_override_for_patch_and_types(self):
         create_virtual_container(
