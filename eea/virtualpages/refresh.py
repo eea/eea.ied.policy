@@ -8,7 +8,6 @@ from Acquisition import aq_base
 from plone.namedfile.file import NamedBlobFile
 
 from eea.api.dataconnector.adapter import distinct_column_values
-from eea.api.dataconnector.exceptions import DiscodataProviderError
 from eea.virtualpages.status import record_refresh_failure, record_refresh_success
 
 logger = logging.getLogger(__name__)
@@ -32,12 +31,7 @@ def format_failure_reason(err):
 
 
 def refresh_known_ids(container):
-    """Refresh ``virtual_known_ids`` on ``container`` and return the ID count.
-
-    Only a successful, non-empty, within-cap refresh replaces the stored file.
-    Records outcome metadata in a container annotation, logs one line, and
-    re-raises on failure.
-    """
+    """Refresh ``virtual_known_ids`` on ``container`` and return the ID count."""
     started = time.monotonic()
     container_path = "/".join(container.getPhysicalPath())
 
@@ -51,7 +45,7 @@ def refresh_known_ids(container):
             column,
             max_values=get_max_known_ids(),
         )
-    except (DiscodataProviderError, ValueError) as err:
+    except Exception as err:
         duration = time.monotonic() - started
         reason = format_failure_reason(err)
         record_refresh_failure(container, reason)

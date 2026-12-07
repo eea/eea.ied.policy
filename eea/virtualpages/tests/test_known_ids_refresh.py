@@ -8,7 +8,6 @@ import requests
 import transaction
 
 from eea.virtualpages.refresh import MAX_KNOWN_IDS_ENV
-from eea.virtualpages.status import get_refresh_status
 from eea.virtualpages.testing import (
     FakeDiscodata,
     FakeDiscodataResponse,
@@ -68,16 +67,16 @@ class TestKnownIdsRefreshHttp(VirtualPagesHttpBase):
         body = resp.json
         self.assertEqual(body["status"], "ok")
         self.assertEqual(body["id_count"], 3)
-        self.assertEqual(len(fake.calls), 2)
-        self.assertEqual([c.data["p"] for c in fake.calls], [1, 2])
-        self.assertEqual([c.data["nrOfHits"] for c in fake.calls], [2, 2])
+        self.assertEqual(len(fake.calls), 3)
+        self.assertEqual([c.data["p"] for c in fake.calls], [1, 2, 3])
+        self.assertEqual([c.data["nrOfHits"] for c in fake.calls], [2, 2, 2])
         self.assertIn("SELECT DISTINCT id_eunis", fake.calls[0].query)
         self.assertIn("ORDER BY id_eunis", fake.calls[0].query)
 
         self.assertEqual(self.container.virtual_known_ids.data, b"1435\n2000\n3000\n")
-        status = get_refresh_status(self.container)
+        status = self.manager.api_get("/species/@virtual-ids-status").json
         self.assertEqual(status["last_success_count"], 3)
-        self.assertIn("last_success_at", status)
+        self.assertTrue(status["last_success_at"])
 
         # Visitor requests now resolve against the written known-ID file.
         with FakeDiscodata(rows=[{"id_eunis": "1435"}]) as visitor_fake:
@@ -107,7 +106,7 @@ class TestKnownIdsRefreshHttp(VirtualPagesHttpBase):
         with FakeDiscodata(responder=_paged_responder("id_eunis", ["1435", "2000"])):
             ok_resp = self.editor.api_post("/species/@virtual-ids-refresh")
         self.assertEqual(ok_resp.status_code, 200)
-        initial_status = get_refresh_status(self.container)
+        initial_status = self.manager.api_get("/species/@virtual-ids-status").json
         initial_file = self.container.virtual_known_ids.data
 
         cases = [
@@ -157,7 +156,7 @@ class TestKnownIdsRefreshHttp(VirtualPagesHttpBase):
                 self.assertTrue(resp.json["reason"])
 
                 self.assertEqual(self.container.virtual_known_ids.data, initial_file)
-                status = get_refresh_status(self.container)
+                status = self.manager.api_get("/species/@virtual-ids-status").json
                 self.assertEqual(
                     status["last_success_at"], initial_status["last_success_at"]
                 )
@@ -225,6 +224,32 @@ class TestKnownIdsRefreshHttp(VirtualPagesHttpBase):
         self.assertIn("outcome=failure", err_msg)
         self.assertIn("duration=", err_msg)
         self.assertIn("reason=", err_msg)
+
+    def test_unexpected_refresh_exception_returns_500_records_reason_and_keeps_file(
+        self,
+    ):
+        with FakeDiscodata(responder=_paged_responder("id_eunis", ["1435", "2000"])):
+            self.assertEqual(
+                self.editor.api_post("/species/@virtual-ids-refresh").status_code, 200
+            )
+        initial_status = self.manager.api_get("/species/@virtual-ids-status").json
+        initial_file = self.container.virtual_known_ids.data
+
+        with patch(
+            "eea.virtualpages.refresh.distinct_column_values",
+            side_effect=RuntimeError("unexpected failure"),
+        ):
+            resp = self.editor.api_post("/species/@virtual-ids-refresh")
+
+        self.assertEqual(resp.status_code, 500)
+        self.assertEqual(resp.json["status"], "error")
+        self.assertEqual(resp.json["reason"], "unexpected failure")
+        self.assertEqual(self.container.virtual_known_ids.data, initial_file)
+        status = self.manager.api_get("/species/@virtual-ids-status").json
+        self.assertEqual(status["last_success_at"], initial_status["last_success_at"])
+        self.assertEqual(status["last_success_count"], 2)
+        self.assertTrue(status["last_failure_at"])
+        self.assertEqual(status["last_failure_reason"], "unexpected failure")
 
     def test_refresh_on_virtual_page_returns_405(self):
         with FakeDiscodata(responder=_paged_responder("id_eunis", ["1435"])) as fake:
