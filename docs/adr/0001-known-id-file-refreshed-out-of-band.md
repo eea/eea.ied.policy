@@ -14,4 +14,4 @@ Incident #309949 showed that bots flooding entity pages with random IDs turn eve
 ## Consequences
 
 - An entity added to the ID source after the last refresh is not found until the next refresh (daily by default, or the editor action).
-- Until a container's first successful refresh, the entity resolver answers undecided and traversal falls back to the container's own row query (one Discodata query per new ID). That fallback is only safe with the #310184 timeouts, so it ships together with that eea.api.dataconnector release.
+- Until a container's first successful refresh, the entity resolver answers undecided. The cold-start fallback (running the container's own row query, one Discodata query per new ID) runs only for Discodata-connector containers that have an ID pattern and no known-ID file yet; other undecided containers (such as the legacy IED facility container) keep today's behaviour. That fallback is only safe with the #310184 timeouts, so it ships together with that eea.api.dataconnector release.

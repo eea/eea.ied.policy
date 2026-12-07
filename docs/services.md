@@ -68,6 +68,55 @@ Plone's edit form fires (`lockOnEditBegins`) succeed without
 corrupting the proxy. The template ends up locked, which is the
 correct semantic.
 
+## REST services on virtual containers
+
+Registered for `IVirtualPagesContainer` under the permission
+`eea.virtualpages: Refresh known IDs` (granted by default to `Manager`,
+`Site Administrator`, and `Editor`). Calling either endpoint on a
+virtual page returns `405 Method Not Allowed`.
+
+### `POST /<container>/@virtual-ids-refresh`
+
+`VirtualIdsRefreshPost` (registered only when `eea.api.dataconnector`
+is installed). Runs the container's own connector SQL reduced to
+distinct values of `virtual_id_parameter`, replaces `virtual_known_ids`
+only on a non-empty, within-cap result, records the outcome in a
+container annotation, and logs one summary line. On any failure the
+previous known-ID file and last success record are kept.
+
+Status codes and responses:
+* `200 OK` — `{"status": "ok", "id_count": <int>}`
+* `400 Bad Request` — `{"status": "error", "reason": "..."}` (missing
+  `virtual_id_parameter`, `sql_query`, `endpoint_url`, or unparseable SQL)
+* `401 Unauthorized` / `403 Forbidden` — anonymous or lacking permission
+* `405 Method Not Allowed` — called on a virtual page instead of the container
+* `422 Unprocessable Entity` — distinct values exceeded `VIRTUALPAGES_MAX_KNOWN_IDS`
+* `502 Bad Gateway` — transport error, non-2xx, malformed payload,
+  Discodata `{"errors": ...}`, or empty result
+* `504 Gateway Timeout` — Discodata connect or read timeout
+* `500 Internal Server Error` — unexpected error (still recorded and logged)
+
+### `GET /<container>/@virtual-ids-status`
+
+`VirtualIdsStatusGet` (registered unconditionally; read-only, commits no
+database writes). Returns resolver health for the container:
+
+```json
+{
+  "configured": true,
+  "id_pattern": "\\d+",
+  "known_id_file_size": 15,
+  "id_count": 3,
+  "last_success_at": "2026-12-07T14:00:00+00:00",
+  "last_success_count": 3,
+  "last_failure_at": null,
+  "last_failure_reason": null
+}
+```
+
+Status codes: `200 OK`, `401 Unauthorized` / `403 Forbidden`,
+`405 Method Not Allowed` (on a virtual page).
+
 ## Things still routed to standard plone.restapi
 
 Anything not listed above (`@navigation`, `@breadcrumbs`, `@inherit`,
