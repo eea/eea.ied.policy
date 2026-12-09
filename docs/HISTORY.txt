@@ -3,6 +3,12 @@ Changelog
 
 1.1-dev0 - (unreleased)
 ---------------------------
+* Feature: Auto-expand ``connector-data`` on virtual container ``GET`` pages
+  (guarded for Discodata containers without a stored virtual-ID filter so they
+  do not run unfiltered queries per view) to match the merged stored-filter
+  rules in ``eea.api.dataconnector``. Note for IED: this also applies to the
+  ``facility`` virtual container when it carries stored filters (refs #310349).
+  [eea]
 * Fix: Fall back to ``UNDECIDED`` (caching one warning per revision) when a
   CSV container's file is unreadable, missing ``virtual_id_parameter``, or
   exceeds ``VIRTUALPAGES_MAX_KNOWN_IDS``, and record/log storage read errors
