@@ -9,11 +9,7 @@ from Acquisition import aq_base
 from plone.namedfile.file import NamedBlobFile
 
 from eea.api.dataconnector.adapter import distinct_column_values
-from eea.virtualpages.status import (
-    get_refresh_status,
-    record_refresh_failure,
-    record_refresh_success,
-)
+from eea.virtualpages.status import record_refresh_failure, record_refresh_success
 
 logger = logging.getLogger(__name__)
 
@@ -39,9 +35,6 @@ def _stored_digest(container):
     known_ids_file = getattr(aq_base(container), "virtual_known_ids", None)
     if known_ids_file is None:
         return None
-    stored = get_refresh_status(container).get("last_success_digest")
-    if stored is not None:
-        return stored
     hasher = hashlib.sha256()
     with known_ids_file.open() as stream:
         for chunk in iter(lambda: stream.read(65536), b""):
@@ -88,7 +81,7 @@ def refresh_known_ids(container):
 
     duration = time.monotonic() - started
     count = len(ids)
-    record_refresh_success(container, count, digest=digest)
+    record_refresh_success(container, count)
     logger.info(
         "Known-ID refresh for %s: outcome=success count=%d changed=%s duration=%.3fs",
         container_path,

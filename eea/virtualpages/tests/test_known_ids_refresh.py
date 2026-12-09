@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import requests
 import transaction
-from ZODB.blob import Blob
+from plone.namedfile.file import NamedBlobFile
 
 from eea.virtualpages.refresh import MAX_KNOWN_IDS_ENV
 from eea.virtualpages.testing import (
@@ -263,10 +263,9 @@ class TestKnownIdsRefreshHttp(VirtualPagesHttpBase):
         first_revision = (first_file._p_oid, first_file._p_serial)
         first_status = self.manager.api_get("/species/@virtual-ids-status").json
 
-        # Same IDs: no blob read, same ZODB file object, last_success_at updated.
+        # Same IDs: keeps the same ZODB file object, updates last_success_at.
         with (
             FakeDiscodata(responder=_paged_responder("id_eunis", ["2000", "1435"])),
-            patch.object(Blob, "open", side_effect=AssertionError("blob read")),
             self.assertLogs("eea.virtualpages.refresh", level="INFO") as unchanged_logs,
         ):
             resp = self.editor.api_post("/species/@virtual-ids-refresh")
@@ -282,7 +281,27 @@ class TestKnownIdsRefreshHttp(VirtualPagesHttpBase):
         self.assertEqual(second_status["last_success_count"], 2)
         self.assertIn("changed=false", unchanged_logs.records[0].getMessage())
 
+        # Hand-uploaded file replaced even when next refresh returns the original IDs.
+        self.container.virtual_known_ids = NamedBlobFile(
+            data=b"9999\n",
+            contentType="text/plain",
+            filename="manual.txt",
+        )
+        transaction.commit()
+        with (
+            FakeDiscodata(responder=_paged_responder("id_eunis", ["1435", "2000"])),
+            self.assertLogs("eea.virtualpages.refresh", level="INFO") as overwritten,
+        ):
+            resp = self.editor.api_post("/species/@virtual-ids-refresh")
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(self.container.virtual_known_ids.data, b"1435\n2000\n")
+        self.assertIn("changed=true", overwritten.records[0].getMessage())
+
         # Different IDs: writes a new file object and logs changed=true.
+        before_change = self.container.virtual_known_ids
+        before_change._p_activate()
+        before_revision = (before_change._p_oid, before_change._p_serial)
         with (
             FakeDiscodata(responder=_paged_responder("id_eunis", ["1435", "3000"])),
             self.assertLogs("eea.virtualpages.refresh", level="INFO") as changed_logs,
@@ -292,7 +311,7 @@ class TestKnownIdsRefreshHttp(VirtualPagesHttpBase):
         self.assertEqual(resp.status_code, 200)
         new_file = self.container.virtual_known_ids
         new_file._p_activate()
-        self.assertNotEqual((new_file._p_oid, new_file._p_serial), first_revision)
+        self.assertNotEqual((new_file._p_oid, new_file._p_serial), before_revision)
         self.assertEqual(new_file.data, b"1435\n3000\n")
         self.assertIn("changed=true", changed_logs.records[0].getMessage())
 

@@ -26,13 +26,11 @@ def _status_mapping(container):
     return stored
 
 
-def record_refresh_success(container, count, digest=None):
-    """Record a successful refresh timestamp, ID count, and payload digest."""
+def record_refresh_success(container, count):
+    """Record a successful refresh timestamp and ID count on ``container``."""
     status = _status_mapping(container)
     status["last_success_at"] = datetime.now(UTC).isoformat()
     status["last_success_count"] = count
-    if digest is not None:
-        status["last_success_digest"] = digest
 
 
 def record_refresh_failure(container, reason):
