@@ -3,6 +3,12 @@ Changelog
 
 1.1-dev0 - (unreleased)
 ---------------------------
+* Support CSV-backed virtual containers (``dataprovider.files`` + stored
+  ``file``): when ``virtual_id_pattern`` is set, index the CSV's
+  ``virtual_id_parameter`` column in-process, preload matching rows and apply
+  ``virtual_derived_parameters`` on plain GETs, and return 400 on
+  ``@virtual-ids-refresh`` and ``@virtual-ids-status`` (refs #310349).
+  [eea]
 * Deployment note: existing sites with ``eea.virtualpages`` already installed
   must re-import the ``rolemap`` GenericSetup step (or run a release upgrade
   step) to grant ``eea.virtualpages: Refresh known IDs`` to
