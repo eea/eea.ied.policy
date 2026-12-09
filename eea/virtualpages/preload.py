@@ -10,7 +10,7 @@ from zope.component import getMultiAdapter
 
 from eea.api.dataconnector.exceptions import BadGateway
 from eea.virtualpages.interfaces import Resolution
-from eea.virtualpages.resolver import container_provider_kind
+from eea.virtualpages.providers import container_provider_kind, is_discodata_container
 from eea.virtualpages.subscribers import DATA_QUERY_OPERATION
 
 logger = logging.getLogger(__name__)
@@ -23,7 +23,7 @@ def needs_cold_start_fallback(container):
     return bool(
         getattr(raw, "virtual_id_pattern", None)
         and getattr(raw, "virtual_known_ids", None) is None
-        and container_provider_kind(container) == "connector"
+        and is_discodata_container(container)
     )
 
 
@@ -137,7 +137,7 @@ def preload_entity_row(container, virtual, request, resolution):
         connector_data = load_entity_row(virtual, request, store_preload=True)
         if connector_data is None:
             logger.warning(
-                "Known virtual ID %r on %s returned no entity row; known-ID file is stale",
+                "Known virtual ID %r on %s returned no entity row; known-ID set is stale",
                 virtual.id,
                 "/".join(container.getPhysicalPath()),
             )
