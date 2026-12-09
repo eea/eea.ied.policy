@@ -1,5 +1,6 @@
 """Entity-row preloading and derived-parameter injection via eea.api.dataconnector."""
 
+import logging
 from contextlib import contextmanager
 
 from Acquisition import aq_base
@@ -11,6 +12,8 @@ from eea.api.dataconnector.exceptions import BadGateway
 from eea.api.dataconnector.interfaces import IConnectorDataProvider
 from eea.virtualpages.interfaces import Resolution
 from eea.virtualpages.subscribers import DATA_QUERY_OPERATION
+
+logger = logging.getLogger(__name__)
 
 _MISSING = object()
 
@@ -142,7 +145,12 @@ def preload_entity_row(container, virtual, request, resolution):
             return
         connector_data = load_entity_row(virtual, request, store_preload=True)
         if connector_data is None:
-            raise BadGateway(f"Known virtual ID {virtual.id!r} returned no entity row")
+            logger.warning(
+                "Known virtual ID %r on %s returned no entity row; known-ID file is stale",
+                virtual.id,
+                "/".join(container.getPhysicalPath()),
+            )
+            raise NotFound(container, virtual.id, request)
         _apply_derived_parameters(container, virtual, connector_data)
         return
 

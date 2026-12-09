@@ -127,7 +127,7 @@ class TestPreloadAndDerivedParametersHttp(VirtualPagesHttpBase):
             },
         )
 
-    def test_known_id_with_no_row_returns_502_not_404(self):
+    def test_known_id_with_no_row_returns_404_and_logs_stale_warning(self):
         create_virtual_container(
             self.portal,
             "species",
@@ -139,10 +139,18 @@ class TestPreloadAndDerivedParametersHttp(VirtualPagesHttpBase):
         )
         transaction.commit()
 
-        with FakeDiscodata(rows=[]):
+        with (
+            FakeDiscodata(rows=[]),
+            self.assertLogs("eea.virtualpages.preload", level="WARNING") as logs,
+        ):
             resp = self.client.api_get("/species/1435")
 
-        self.assertEqual(resp.status_code, 502)
+        self.assertEqual(resp.status_code, 404)
+        self.assertEqual(len(logs.records), 1)
+        msg = logs.records[0].getMessage()
+        self.assertIn("/plone/species", msg)
+        self.assertIn("1435", msg)
+        self.assertIn("known-ID file is stale", msg)
 
     def test_known_id_discodata_errors_answer_returns_502(self):
         create_virtual_container(
