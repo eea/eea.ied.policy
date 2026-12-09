@@ -142,6 +142,35 @@ class MyResolver:
         return Resolution.KNOWN if exists(virtual_id) else Resolution.UNKNOWN
 ```
 
+## Stored filters
+
+For virtual containers and virtual pages (contexts with a
+`virtual_id_parameter`), stored `data_query` filters combine with
+`@connector-data` requests as follows (example container `books` with
+stored `book_id = BK0001` as ID default and `language = English` as a
+preset):
+
+| Request | container endpoint `…/books/@connector-data` | virtual page endpoint `…/books/BK0001/@connector-data` |
+|---|---|---|
+| no filters | all English books | BK0001, English |
+| `genre = Romance` | English Romance books | BK0001 if English and Romance |
+| `book_id = BK0007` | BK0007, if English | BK0001 (pinned) |
+
+* **Endpoints (`@connector-data`):** on the container endpoint, the
+  virtual-ID default row is dropped while other stored preset filters are
+  kept. Request filters merge in by index, replacing matching stored
+  presets except the pinned virtual ID on a virtual page.
+* **Pages (`GET /<container>`, `GET /<container>/<id>`):** all stored
+  filters apply (including the ID default) and `connector-data` is
+  auto-expanded by the backend (`VirtualContainerConnectorData`), so no
+  frontend `apiExpanders` are required.
+* **Guard:** a Discodata container whose stored `data_query` has no row
+  for its `virtual_id_parameter` is not auto-expanded on the container
+  page, avoiding an unfiltered upstream query per page view.
+* **Non-virtual pages:** keep the standard `eea.api.dataconnector` rule
+  (request filters replace stored filters; `connector-data` is not
+  auto-expanded).
+
 ## Configuration
 
 Environment variables controlling resolver refresh, logging, and paging:
