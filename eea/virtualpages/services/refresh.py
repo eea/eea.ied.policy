@@ -11,7 +11,11 @@ from eea.api.dataconnector.exceptions import (
 )
 from eea.virtualpages.interfaces import IVirtualPage
 from eea.virtualpages.refresh import format_failure_reason, refresh_known_ids
-from eea.virtualpages.services.content import virtual_page_not_allowed
+from eea.virtualpages.resolver import container_provider_kind
+from eea.virtualpages.services.content import (
+    csv_container_not_supported,
+    virtual_page_not_allowed,
+)
 
 _ERROR_STATUS = (
     (GatewayTimeout, 504),
@@ -34,6 +38,10 @@ class VirtualIdsRefreshPost(Service):
     def reply(self):
         if IVirtualPage.providedBy(self.context):
             return virtual_page_not_allowed(
+                self.request.response, "POST @virtual-ids-refresh"
+            )
+        if container_provider_kind(self.context) == "file":
+            return csv_container_not_supported(
                 self.request.response, "POST @virtual-ids-refresh"
             )
 
