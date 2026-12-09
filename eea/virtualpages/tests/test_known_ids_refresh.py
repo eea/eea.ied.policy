@@ -7,6 +7,7 @@ from unittest.mock import patch
 import requests
 import transaction
 from plone.namedfile.file import NamedBlobFile
+from ZODB.blob import Blob
 
 from eea.virtualpages.refresh import MAX_KNOWN_IDS_ENV
 from eea.virtualpages.testing import (
@@ -314,6 +315,30 @@ class TestKnownIdsRefreshHttp(VirtualPagesHttpBase):
         self.assertNotEqual((new_file._p_oid, new_file._p_serial), before_revision)
         self.assertEqual(new_file.data, b"1435\n3000\n")
         self.assertIn("changed=true", changed_logs.records[0].getMessage())
+
+    def test_failed_stored_digest_read_is_logged_and_recorded(self):
+        with FakeDiscodata(responder=_paged_responder("id_eunis", ["1435", "2000"])):
+            self.assertEqual(
+                self.editor.api_post("/species/@virtual-ids-refresh").status_code, 200
+            )
+        initial_status = self.manager.api_get("/species/@virtual-ids-status").json
+
+        with (
+            FakeDiscodata(responder=_paged_responder("id_eunis", ["1435", "2000"])),
+            patch.object(Blob, "open", side_effect=OSError("blob read failed")),
+            self.assertLogs("eea.virtualpages.refresh", level="ERROR") as logs,
+        ):
+            resp = self.editor.api_post("/species/@virtual-ids-refresh")
+
+        self.assertEqual(resp.status_code, 500)
+        self.assertEqual(resp.json["status"], "error")
+        self.assertEqual(resp.json["reason"], "blob read failed")
+        msg = logs.records[0].getMessage()
+        self.assertIn("outcome=failure", msg)
+        self.assertIn("blob read failed", msg)
+        status = self.manager.api_get("/species/@virtual-ids-status").json
+        self.assertEqual(status["last_success_at"], initial_status["last_success_at"])
+        self.assertEqual(status["last_failure_reason"], "blob read failed")
 
     def test_refresh_on_virtual_page_returns_405(self):
         with FakeDiscodata(responder=_paged_responder("id_eunis", ["1435"])) as fake:

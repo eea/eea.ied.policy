@@ -22,6 +22,7 @@ from plone.app.testing import (
     setRoles,
 )
 from plone.memoize.interfaces import ICacheChooser
+from plone.namedfile.file import NamedBlobFile
 from plone.testing import zope
 from webtest import TestApp
 from zope.component import queryUtility
@@ -75,6 +76,15 @@ def clear_connector_cache():
     cache = chooser("eea.api.dataconnector.api.dataconnector._expand_connector_data")
     if hasattr(cache, "ramcache"):
         cache.ramcache.invalidateAll()
+
+
+def known_ids_file(ids, filename="known-ids.txt"):
+    """Build a plain-text NamedBlobFile containing one virtual ID per line."""
+    return NamedBlobFile(
+        data=("\n".join(ids) + "\n").encode("utf-8"),
+        contentType="text/plain",
+        filename=filename,
+    )
 
 
 def create_virtual_container(
