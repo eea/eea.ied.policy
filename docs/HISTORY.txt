@@ -3,6 +3,11 @@ Changelog
 
 1.1-dev0 - (unreleased)
 ---------------------------
+* Fix: Fall back to ``UNDECIDED`` (caching one warning per revision) when a
+  CSV container's file is unreadable, missing ``virtual_id_parameter``, or
+  exceeds ``VIRTUALPAGES_MAX_KNOWN_IDS``, and record/log storage read errors
+  during ``@virtual-ids-refresh`` (refs #310349).
+  [eea]
 * Support CSV-backed virtual containers (``dataprovider.files`` + stored
   ``file``): when ``virtual_id_pattern`` is set, index the CSV's
   ``virtual_id_parameter`` column in-process, preload matching rows and apply

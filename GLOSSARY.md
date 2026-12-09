@@ -11,6 +11,10 @@ A real Plone page with Virtual Pages enabled whose content is served for every
 virtual ID under it.
 _Avoid_: template page, parent page, enumerator
 
+**CSV container**:
+A virtual container whose data provider is an uploaded CSV file; its known-ID
+set is the CSV's virtual-ID column.
+
 **Virtual ID**:
 The URL segment after a virtual container that names one entity, e.g. `1435`
 in `/species/1435`.
@@ -53,8 +57,9 @@ entity's main record.
 _Avoid_: connector data, entity data
 
 **ID source**:
-The data set behind a virtual container's own connector, read for all virtual
-IDs at once to build the known-ID set.
+The data set behind a virtual container's own data provider — a Discodata
+container's SQL or a CSV container's uploaded file — read to build the known-ID
+set.
 _Avoid_: ID provider, lookup table, separate ID connector
 
 **Known-ID file**:
