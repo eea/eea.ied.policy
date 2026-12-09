@@ -8,21 +8,8 @@ from Acquisition import aq_base
 from plone.namedfile.file import NamedBlobFile
 
 from eea.api.dataconnector.adapter import distinct_column_values
-from eea.virtualpages.resolver import (
-    DEFAULT_MAX_KNOWN_IDS,
-    MAX_KNOWN_IDS_ENV,
-    get_max_known_ids,
-)
+from eea.virtualpages import resolver
 from eea.virtualpages.status import record_refresh_failure, record_refresh_success
-
-__all__ = [
-    "DEFAULT_MAX_KNOWN_IDS",
-    "MAX_KNOWN_IDS_ENV",
-    "REASON_LIMIT",
-    "format_failure_reason",
-    "get_max_known_ids",
-    "refresh_known_ids",
-]
 
 logger = logging.getLogger(__name__)
 
@@ -58,7 +45,7 @@ def refresh_known_ids(container):
         ids = distinct_column_values(
             container,
             column,
-            max_values=get_max_known_ids(),
+            max_values=resolver.MAX_KNOWN_IDS,
         )
         payload = ("\n".join(ids) + "\n").encode("utf-8")
         digest = hashlib.sha256(payload).hexdigest()

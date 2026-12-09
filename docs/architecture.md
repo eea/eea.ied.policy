@@ -87,9 +87,8 @@ container to `IEntityResolver` (`eea.virtualpages.interfaces`) and calls
 * **CSV-backed containers** (the container has `dataprovider.files` and
   an uploaded CSV in `file`): when `virtual_id_pattern` is set, the
   resolver indexes the `virtual_id_parameter` column of the CSV into the
-  same cached `KnownIdIndex` keyed on the CSV file's oid/serial, column
-  name and `VIRTUALPAGES_MAX_KNOWN_IDS` cap, ignoring
-  `virtual_known_ids`. Replacing the CSV file rebuilds the index
+  same cached `KnownIdIndex` keyed on the CSV file's oid/serial and
+  column name, ignoring `virtual_known_ids`. Replacing the CSV file rebuilds the index
   automatically on the next request. If the CSV is unreadable, missing
   that column, or exceeds `VIRTUALPAGES_MAX_KNOWN_IDS` distinct IDs, the
   resolver caches the fallback for that revision, logs one warning with

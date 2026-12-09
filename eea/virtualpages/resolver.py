@@ -31,7 +31,6 @@ except ImportError:
 logger = logging.getLogger(__name__)
 
 DEFAULT_MAX_KNOWN_IDS = 2_000_000
-MAX_KNOWN_IDS_ENV = "VIRTUALPAGES_MAX_KNOWN_IDS"
 
 _UTF8_BOM = b"\xef\xbb\xbf"
 _index_cache = {}
@@ -39,12 +38,14 @@ _index_lock = Lock()
 _build_lock = Lock()
 
 
-def get_max_known_ids():
-    """Return the configured maximum number of known IDs per container."""
-    raw = os.environ.get(MAX_KNOWN_IDS_ENV, "").strip()
+def _load_max_known_ids():
+    raw = os.environ.get("VIRTUALPAGES_MAX_KNOWN_IDS", "").strip()
     if raw.isascii() and raw.isdigit() and int(raw) > 0:
         return int(raw)
     return DEFAULT_MAX_KNOWN_IDS
+
+
+MAX_KNOWN_IDS = _load_max_known_ids()
 
 
 def _hash_id(raw_bytes):
@@ -90,38 +91,33 @@ def _warn_csv_fallback(container_path, reason):
     )
 
 
-def _build_csv_index(csv_file, column, cap, container_path):
+def _iter_csv_ids(rows, col_idx):
+    for row in rows:
+        if col_idx < len(row) and row[col_idx] is not None:
+            raw_id = str(row[col_idx]).encode("utf-8")
+            if raw_id:
+                yield raw_id
+
+
+def _build_csv_index(csv_file, column, container_path):
     try:
         rows = iter_csv_rows(csv_file)
         header_row = next(rows, None) if rows is not None else None
+        if not header_row:
+            _warn_csv_fallback(container_path, "unreadable")
+            return None
+        if not column or column not in header_row:
+            _warn_csv_fallback(container_path, f"missing column {column or '<unset>'}")
+            return None
+        index = _build_index(_iter_csv_ids(rows, header_row.index(column)))
     except (csv.Error, UnicodeDecodeError, OSError):
         _warn_csv_fallback(container_path, "unreadable")
         return None
 
-    if not header_row:
-        _warn_csv_fallback(container_path, "unreadable")
+    if len(index) > MAX_KNOWN_IDS:
+        _warn_csv_fallback(container_path, f"over cap {MAX_KNOWN_IDS}")
         return None
-
-    if not column or column not in header_row:
-        _warn_csv_fallback(container_path, f"missing column {column or '<unset>'}")
-        return None
-
-    col_idx = header_row.index(column)
-    seen = set()
-    try:
-        for row in rows:
-            if col_idx < len(row) and row[col_idx] is not None:
-                raw_id = str(row[col_idx]).encode("utf-8")
-                if raw_id:
-                    seen.add(_hash_id(raw_id))
-                    if len(seen) > cap:
-                        _warn_csv_fallback(container_path, f"over cap {cap}")
-                        return None
-    except (csv.Error, UnicodeDecodeError, OSError):
-        _warn_csv_fallback(container_path, "unreadable")
-        return None
-
-    return KnownIdIndex(array("Q", sorted(seen)))
+    return index
 
 
 def _file_revision(blob_file):
@@ -162,13 +158,12 @@ def _known_ids_index(container_path, known_ids_file):
 
 
 def _csv_ids_index(container_path, csv_file, column):
-    cap = get_max_known_ids()
     file_revision = _file_revision(csv_file)
-    revision = (*file_revision, column, cap) if file_revision is not None else None
+    revision = (*file_revision, column) if file_revision is not None else None
     return _get_index(
         container_path,
         revision,
-        lambda: _build_csv_index(csv_file, column, cap, container_path),
+        lambda: _build_csv_index(csv_file, column, container_path),
     )
 
 

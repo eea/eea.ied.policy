@@ -1,7 +1,6 @@
 """HTTP tests for CSV-backed virtual containers."""
 
 import csv
-import os
 import unittest
 from unittest.mock import patch
 
@@ -9,7 +8,7 @@ import transaction
 from plone.namedfile.file import NamedBlobFile
 from ZODB.blob import Blob
 
-from eea.virtualpages.resolver import MAX_KNOWN_IDS_ENV
+from eea.virtualpages import resolver
 from eea.virtualpages.testing import (
     FakeDiscodata,
     VirtualPagesHttpBase,
@@ -284,7 +283,7 @@ class TestCsvVirtualContainerHttp(VirtualPagesHttpBase):
         self._create_books()
 
         with (
-            patch.dict(os.environ, {MAX_KNOWN_IDS_ENV: "1"}),
+            patch.object(resolver, "MAX_KNOWN_IDS", 1),
             self.assertLogs("eea.virtualpages.resolver", level="WARNING") as logs,
         ):
             self.assertEqual(self.client.get("/books/BK0001").status_code, 200)
