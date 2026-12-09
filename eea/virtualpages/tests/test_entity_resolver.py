@@ -5,7 +5,6 @@ import unittest
 from unittest.mock import patch
 
 import transaction
-from plone.namedfile.file import NamedBlobFile
 from ZODB.blob import Blob
 from zope.component import adapter, getGlobalSiteManager
 from zope.interface import alsoProvides, implementer
@@ -19,20 +18,12 @@ from eea.virtualpages.testing import (
     FakeDiscodata,
     VirtualPagesHttpBase,
     create_virtual_container,
+    known_ids_file,
 )
 
 
 class ICustomResolverContainer(IVirtualPagesContainer):
     """Marker used to verify custom IEntityResolver overrides."""
-
-
-def _known_ids_file(ids):
-    payload = ("\n".join(ids) + "\n").encode("utf-8")
-    return NamedBlobFile(
-        data=payload,
-        filename="known-ids.txt",
-        contentType="text/plain",
-    )
 
 
 class TestEntityResolverHttp(VirtualPagesHttpBase):
@@ -45,7 +36,7 @@ class TestEntityResolverHttp(VirtualPagesHttpBase):
             title="Species",
             virtual_id_parameter="id_eunis",
             virtual_id_pattern=pattern,
-            virtual_known_ids=_known_ids_file(known_ids)
+            virtual_known_ids=known_ids_file(known_ids)
             if known_ids is not None
             else None,
             sql_query="SELECT * FROM [BISE].[latest].[species]",
@@ -151,7 +142,7 @@ class TestEntityResolverHttp(VirtualPagesHttpBase):
                 self.assertEqual(self.client.api_get("/species/1435").status_code, 200)
                 self.assertEqual(self.client.api_get("/species/2000").status_code, 404)
 
-            container.virtual_known_ids = _known_ids_file(["2000"])
+            container.virtual_known_ids = known_ids_file(["2000"])
             transaction.commit()
 
             self.assertEqual(self.client.api_get("/species/1435").status_code, 404)

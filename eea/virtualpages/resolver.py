@@ -1,7 +1,9 @@
 """Default entity resolver using an optional ID pattern and known-ID set."""
 
+import csv
 import hashlib
 import logging
+import os
 import re
 from array import array
 from bisect import bisect_left
@@ -19,15 +21,16 @@ from eea.virtualpages.interfaces import (
     IVirtualPagesContainer,
     Resolution,
 )
+from eea.virtualpages.providers import is_csv_container
 
 try:
     from eea.api.dataconnector.io_csv import iter_csv_rows
-    from eea.api.dataconnector.providers import provider_kind as _provider_kind
 except ImportError:
     iter_csv_rows = None
-    _provider_kind = None
 
 logger = logging.getLogger(__name__)
+
+DEFAULT_MAX_KNOWN_IDS = 2_000_000
 
 _UTF8_BOM = b"\xef\xbb\xbf"
 _index_cache = {}
@@ -35,17 +38,14 @@ _index_lock = Lock()
 _build_lock = Lock()
 
 
-def container_provider_kind(container):
-    """Return ``'file'``, ``'connector'``, or ``None`` for a virtual container."""
-    if _provider_kind is None:
-        return None
-    raw = aq_base(container)
-    kind = _provider_kind(container)
-    if kind == "file":
-        return "file" if getattr(raw, "file", None) is not None else None
-    if kind == "connector":
-        return "connector" if getattr(raw, "sql_query", None) else None
-    return None
+def _load_max_known_ids():
+    raw = os.environ.get("VIRTUALPAGES_MAX_KNOWN_IDS", "").strip()
+    if raw.isascii() and raw.isdigit() and int(raw) > 0:
+        return int(raw)
+    return DEFAULT_MAX_KNOWN_IDS
+
+
+MAX_KNOWN_IDS = _load_max_known_ids()
 
 
 def _hash_id(raw_bytes):
@@ -78,17 +78,20 @@ def _iter_known_id_lines(known_ids_file):
                 yield line
 
 
-def _iter_csv_ids(csv_file, column, container_path):
-    rows = iter_csv_rows(csv_file)
-    header_row = next(rows, None) if rows is not None else None
-    if not header_row or not column or column not in header_row:
-        logger.warning(
-            "CSV on %s has no column %r; all virtual IDs will resolve as unknown",
-            container_path,
-            column,
-        )
-        return
-    col_idx = header_row.index(column)
+def _build_index(id_bytes):
+    hashes = array("Q", (_hash_id(raw) for raw in id_bytes))
+    return KnownIdIndex(array("Q", (h for h, _ in groupby(sorted(hashes)))))
+
+
+def _warn_csv_fallback(container_path, reason):
+    logger.warning(
+        "CSV on %s cannot be indexed (%s); falling back to undecided",
+        container_path,
+        reason,
+    )
+
+
+def _iter_csv_ids(rows, col_idx):
     for row in rows:
         if col_idx < len(row) and row[col_idx] is not None:
             raw_id = str(row[col_idx]).encode("utf-8")
@@ -96,9 +99,25 @@ def _iter_csv_ids(csv_file, column, container_path):
                 yield raw_id
 
 
-def _build_index(id_bytes):
-    hashes = array("Q", (_hash_id(raw) for raw in id_bytes))
-    return KnownIdIndex(array("Q", (h for h, _ in groupby(sorted(hashes)))))
+def _build_csv_index(csv_file, column, container_path):
+    try:
+        rows = iter_csv_rows(csv_file)
+        header_row = next(rows, None) if rows is not None else None
+        if not header_row:
+            _warn_csv_fallback(container_path, "unreadable")
+            return None
+        if not column or column not in header_row:
+            _warn_csv_fallback(container_path, f"missing column {column or '<unset>'}")
+            return None
+        index = _build_index(_iter_csv_ids(rows, header_row.index(column)))
+    except (csv.Error, UnicodeDecodeError, OSError):
+        _warn_csv_fallback(container_path, "unreadable")
+        return None
+
+    if len(index) > MAX_KNOWN_IDS:
+        _warn_csv_fallback(container_path, f"over cap {MAX_KNOWN_IDS}")
+        return None
+    return index
 
 
 def _file_revision(blob_file):
@@ -110,43 +129,41 @@ def _file_revision(blob_file):
     return oid, blob_file._p_serial
 
 
-def _get_index(container, revision, build_ids):
-    key = "/".join(container.getPhysicalPath())
+def _get_index(container_path, revision, build_index):
     if revision is None:
-        return _build_index(build_ids())
+        return build_index()
 
     with _index_lock:
-        cached = _index_cache.get(key)
+        cached = _index_cache.get(container_path)
         if cached is not None and cached[0] == revision:
             return cached[1]
 
     with _build_lock:
         with _index_lock:
-            cached = _index_cache.get(key)
+            cached = _index_cache.get(container_path)
             if cached is not None and cached[0] == revision:
                 return cached[1]
-        index = _build_index(build_ids())
+        index = build_index()
         with _index_lock:
-            _index_cache[key] = (revision, index)
+            _index_cache[container_path] = (revision, index)
         return index
 
 
-def _known_ids_index(container, known_ids_file):
+def _known_ids_index(container_path, known_ids_file):
     return _get_index(
-        container,
+        container_path,
         _file_revision(known_ids_file),
-        lambda: _iter_known_id_lines(known_ids_file),
+        lambda: _build_index(_iter_known_id_lines(known_ids_file)),
     )
 
 
-def _csv_ids_index(container, csv_file, column):
-    rev = _file_revision(csv_file)
-    revision = (*rev, column) if rev is not None else None
-    container_path = "/".join(container.getPhysicalPath())
+def _csv_ids_index(container_path, csv_file, column):
+    file_revision = _file_revision(csv_file)
+    revision = (*file_revision, column) if file_revision is not None else None
     return _get_index(
-        container,
+        container_path,
         revision,
-        lambda: _iter_csv_ids(csv_file, column, container_path),
+        lambda: _build_csv_index(csv_file, column, container_path),
     )
 
 
@@ -161,7 +178,8 @@ def known_id_count(container):
     known_ids_file = getattr(aq_base(container), "virtual_known_ids", None)
     if known_ids_file is None:
         return None
-    return len(_known_ids_index(container, known_ids_file))
+    container_path = "/".join(container.getPhysicalPath())
+    return len(_known_ids_index(container_path, known_ids_file))
 
 
 @lru_cache(maxsize=256)
@@ -190,18 +208,22 @@ class EntityResolver:
                 counters.record("malformed")
                 return Resolution.UNKNOWN
 
-        if container_provider_kind(self.context) == "file":
+        container_path = "/".join(self.context.getPhysicalPath())
+        if is_csv_container(self.context):
             if not pattern:
                 counters.record("undecided")
                 return Resolution.UNDECIDED
             column = getattr(raw, "virtual_id_parameter", None)
-            index = _csv_ids_index(self.context, raw.file, column)
+            index = _csv_ids_index(container_path, raw.file, column)
+            if index is None:
+                counters.record("undecided")
+                return Resolution.UNDECIDED
         else:
             known_ids_file = getattr(raw, "virtual_known_ids", None)
             if known_ids_file is None:
                 counters.record("undecided")
                 return Resolution.UNDECIDED
-            index = _known_ids_index(self.context, known_ids_file)
+            index = _known_ids_index(container_path, known_ids_file)
 
         if virtual_id in index:
             counters.record("known")

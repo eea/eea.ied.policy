@@ -9,13 +9,8 @@ from eea.api.dataconnector.exceptions import (
     GatewayTimeout,
     TooManyValuesError,
 )
-from eea.virtualpages.interfaces import IVirtualPage
 from eea.virtualpages.refresh import format_failure_reason, refresh_known_ids
-from eea.virtualpages.resolver import container_provider_kind
-from eea.virtualpages.services.content import (
-    csv_container_not_supported,
-    virtual_page_not_allowed,
-)
+from eea.virtualpages.services.content import discodata_only
 
 _ERROR_STATUS = (
     (GatewayTimeout, 504),
@@ -36,14 +31,9 @@ class VirtualIdsRefreshPost(Service):
     """POST @virtual-ids-refresh on a virtual container."""
 
     def reply(self):
-        if IVirtualPage.providedBy(self.context):
-            return virtual_page_not_allowed(
-                self.request.response, "POST @virtual-ids-refresh"
-            )
-        if container_provider_kind(self.context) == "file":
-            return csv_container_not_supported(
-                self.request.response, "POST @virtual-ids-refresh"
-            )
+        error = discodata_only(self, "POST @virtual-ids-refresh")
+        if error is not None:
+            return error
 
         alsoProvides(self.request, IDisableCSRFProtection)
         try:

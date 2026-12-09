@@ -88,11 +88,13 @@ container to `IEntityResolver` (`eea.virtualpages.interfaces`) and calls
   an uploaded CSV in `file`): when `virtual_id_pattern` is set, the
   resolver indexes the `virtual_id_parameter` column of the CSV into the
   same cached `KnownIdIndex` keyed on the CSV file's oid/serial and
-  column name, ignoring `virtual_known_ids`. Replacing the CSV file
-  rebuilds the index automatically on the next request. If the CSV does
-  not have that column, every ID resolves as `UNKNOWN` and one warning is
-  logged per index build. Without `virtual_id_pattern`, CSV containers
-  return `UNDECIDED` and keep legacy behaviour.
+  column name, ignoring `virtual_known_ids`. Replacing the CSV file rebuilds the index
+  automatically on the next request. If the CSV is unreadable, missing
+  that column, or exceeds `VIRTUALPAGES_MAX_KNOWN_IDS` distinct IDs, the
+  resolver caches the fallback for that revision, logs one warning with
+  the reason, and answers `UNDECIDED` (IDs passing the pattern keep
+  legacy behaviour). Without `virtual_id_pattern`, CSV containers return
+  `UNDECIDED` and keep legacy behaviour.
 * **`KNOWN` on a Discodata connector or CSV container:** on plain `GET`
   page requests (no `@…` sub-path on the traversal stack, including
   `?expand=connector-data`), traversal loads the entity row once via
@@ -100,7 +102,7 @@ container to `IEntityResolver` (`eea.virtualpages.interfaces`) and calls
   expander serves it without a second provider read, and copies any
   `virtual_derived_parameters` into `virtual.data_query` (and the
   preload's echoed `data_query`). A missing row raises `NotFound` and
-  logs a warning that the known-ID index is stale; upstream failures on
+  logs a warning that the known-ID set is stale; upstream failures on
   Discodata (timeouts, HTTP 5xx, Discodata `errors` answers) propagate as
   `502`/`504` uncached. On `@…` sub-path
   requests (such as `…/<id>/@connector-data`), preload is skipped so the

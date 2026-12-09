@@ -13,6 +13,9 @@ from Acquisition import aq_base, aq_inner, aq_parent
 from plone.restapi.services import Service
 from plone.restapi.services.content.get import ContentGet
 
+from eea.virtualpages.interfaces import IVirtualPage
+from eea.virtualpages.providers import is_csv_container
+
 
 def _allow_header(response):
     response.setHeader("Allow", "GET, PATCH")
@@ -39,6 +42,15 @@ def csv_container_not_supported(response, name):
             "message": f"{name} is not applicable: container resolves from its CSV file.",
         }
     }
+
+
+def discodata_only(service, name):
+    """Return an error body for Discodata-only services called elsewhere."""
+    if IVirtualPage.providedBy(service.context):
+        return virtual_page_not_allowed(service.request.response, name)
+    if is_csv_container(service.context):
+        return csv_container_not_supported(service.request.response, name)
+    return None
 
 
 def _method_not_allowed(service, method):

@@ -7,22 +7,14 @@ from unittest.mock import patch
 
 import requests
 import transaction
-from plone.namedfile.file import NamedBlobFile
 
 from eea.virtualpages.testing import (
     FakeDiscodata,
     FakeDiscodataResponse,
     VirtualPagesHttpBase,
     create_virtual_container,
+    known_ids_file,
 )
-
-
-def _known_ids_file(ids):
-    return NamedBlobFile(
-        data=("\n".join(ids) + "\n").encode("utf-8"),
-        contentType="text/plain",
-        filename="known-ids.txt",
-    )
 
 
 class TestPreloadAndDerivedParametersHttp(VirtualPagesHttpBase):
@@ -34,7 +26,7 @@ class TestPreloadAndDerivedParametersHttp(VirtualPagesHttpBase):
             "species",
             title="Species",
             virtual_id_parameter="id_eunis",
-            virtual_known_ids=_known_ids_file(["1435"]),
+            virtual_known_ids=known_ids_file(["1435"]),
             sql_query="SELECT * FROM [BISE].[latest].[species]",
             parameters=[],
         )
@@ -60,7 +52,7 @@ class TestPreloadAndDerivedParametersHttp(VirtualPagesHttpBase):
             "habitats",
             title="Habitats",
             virtual_id_parameter="habitat_unique_id",
-            virtual_known_ids=_known_ids_file(["ANNEX1_8240"]),
+            virtual_known_ids=known_ids_file(["ANNEX1_8240"]),
             virtual_derived_parameters=["code_2000", "site_name"],
             sql_query="SELECT * FROM [BISE].[latest].[Habitat_Information]",
             parameters=[],
@@ -133,7 +125,7 @@ class TestPreloadAndDerivedParametersHttp(VirtualPagesHttpBase):
             "species",
             title="Species",
             virtual_id_parameter="id_eunis",
-            virtual_known_ids=_known_ids_file(["1435"]),
+            virtual_known_ids=known_ids_file(["1435"]),
             sql_query="SELECT * FROM [BISE].[latest].[species]",
             parameters=[],
         )
@@ -150,7 +142,7 @@ class TestPreloadAndDerivedParametersHttp(VirtualPagesHttpBase):
         msg = logs.records[0].getMessage()
         self.assertIn("/plone/species", msg)
         self.assertIn("1435", msg)
-        self.assertIn("known-ID file is stale", msg)
+        self.assertIn("known-ID set is stale", msg)
 
     def test_known_id_discodata_errors_answer_returns_502(self):
         create_virtual_container(
@@ -158,7 +150,7 @@ class TestPreloadAndDerivedParametersHttp(VirtualPagesHttpBase):
             "species",
             title="Species",
             virtual_id_parameter="id_eunis",
-            virtual_known_ids=_known_ids_file(["1435"]),
+            virtual_known_ids=known_ids_file(["1435"]),
             sql_query="SELECT * FROM [BISE].[latest].[species]",
             parameters=[],
         )
@@ -175,7 +167,7 @@ class TestPreloadAndDerivedParametersHttp(VirtualPagesHttpBase):
             "species",
             title="Species",
             virtual_id_parameter="id_eunis",
-            virtual_known_ids=_known_ids_file(["1435"]),
+            virtual_known_ids=known_ids_file(["1435"]),
             sql_query="SELECT * FROM [BISE].[latest].[species]",
             parameters=[],
         )
@@ -213,7 +205,7 @@ class TestPreloadAndDerivedParametersHttp(VirtualPagesHttpBase):
             "species",
             title="Species",
             virtual_id_parameter="id_eunis",
-            virtual_known_ids=_known_ids_file(["1435"]),
+            virtual_known_ids=known_ids_file(["1435"]),
             sql_query="SELECT * FROM [BISE].[latest].[species]",
             parameters=["region"],
         )
@@ -288,7 +280,7 @@ class TestPreloadAndDerivedParametersHttp(VirtualPagesHttpBase):
             "habitats",
             title="Habitats",
             virtual_id_parameter="habitat_unique_id",
-            virtual_known_ids=_known_ids_file(["ANNEX1_8240"]),
+            virtual_known_ids=known_ids_file(["ANNEX1_8240"]),
             virtual_derived_parameters=["code_2000"],
             sql_query="SELECT * FROM [BISE].[latest].[Habitat_Information]",
             parameters=["code_2000"],
@@ -333,7 +325,7 @@ class TestPreloadAndDerivedParametersHttp(VirtualPagesHttpBase):
             "habitats",
             title="Habitats",
             virtual_id_parameter="habitat_unique_id",
-            virtual_known_ids=_known_ids_file(["ANNEX1_8240"]),
+            virtual_known_ids=known_ids_file(["ANNEX1_8240"]),
             virtual_derived_parameters=["code_2000"],
             sql_query="SELECT * FROM [BISE].[latest].[Habitat_Information]",
         )
@@ -367,7 +359,7 @@ class TestPreloadAndDerivedParametersHttp(VirtualPagesHttpBase):
             "habitats",
             title="Habitats",
             virtual_id_parameter="habitat_unique_id",
-            virtual_known_ids=_known_ids_file(["ANNEX1_8240"]),
+            virtual_known_ids=known_ids_file(["ANNEX1_8240"]),
             virtual_derived_parameters=["code_2000"],
             sql_query="SELECT * FROM [BISE].[latest].[Habitat_Information]",
         )

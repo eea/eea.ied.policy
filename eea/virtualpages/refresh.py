@@ -2,28 +2,18 @@
 
 import hashlib
 import logging
-import os
 import time
 
 from Acquisition import aq_base
 from plone.namedfile.file import NamedBlobFile
 
 from eea.api.dataconnector.adapter import distinct_column_values
+from eea.virtualpages import resolver
 from eea.virtualpages.status import record_refresh_failure, record_refresh_success
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MAX_KNOWN_IDS = 2_000_000
-MAX_KNOWN_IDS_ENV = "VIRTUALPAGES_MAX_KNOWN_IDS"
 REASON_LIMIT = 500
-
-
-def get_max_known_ids():
-    """Return the configured maximum number of known IDs per container."""
-    raw = os.environ.get(MAX_KNOWN_IDS_ENV, "").strip()
-    if raw.isascii() and raw.isdigit() and int(raw) > 0:
-        return int(raw)
-    return DEFAULT_MAX_KNOWN_IDS
 
 
 def format_failure_reason(err):
@@ -55,8 +45,17 @@ def refresh_known_ids(container):
         ids = distinct_column_values(
             container,
             column,
-            max_values=get_max_known_ids(),
+            max_values=resolver.MAX_KNOWN_IDS,
         )
+        payload = ("\n".join(ids) + "\n").encode("utf-8")
+        digest = hashlib.sha256(payload).hexdigest()
+        changed = digest != _stored_digest(container)
+        if changed:
+            container.virtual_known_ids = NamedBlobFile(
+                data=payload,
+                contentType="text/plain",
+                filename=f"{container.getId()}-known-ids.txt",
+            )
     except Exception as err:
         duration = time.monotonic() - started
         reason = format_failure_reason(err)
@@ -68,16 +67,6 @@ def refresh_known_ids(container):
             reason,
         )
         raise
-
-    payload = ("\n".join(ids) + "\n").encode("utf-8")
-    digest = hashlib.sha256(payload).hexdigest()
-    changed = digest != _stored_digest(container)
-    if changed:
-        container.virtual_known_ids = NamedBlobFile(
-            data=payload,
-            contentType="text/plain",
-            filename=f"{container.getId()}-known-ids.txt",
-        )
 
     duration = time.monotonic() - started
     count = len(ids)

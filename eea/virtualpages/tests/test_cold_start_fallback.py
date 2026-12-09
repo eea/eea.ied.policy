@@ -139,7 +139,7 @@ class TestColdStartFallbackHttp(VirtualPagesHttpBase):
             )
             self.assertEqual(fake.calls, [])
 
-        # On a known ID's @connector-data subpath, cold-start check is skipped.
+        # On a known ID's @connector-data subpath, preload is skipped.
         with FakeDiscodata(responder=_species_responder) as fake:
             resp = self.client.api_get("/species/1435/@connector-data")
             self.assertEqual(resp.status_code, 200)
