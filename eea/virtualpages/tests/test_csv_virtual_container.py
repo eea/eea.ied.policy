@@ -145,16 +145,13 @@ class TestCsvVirtualContainerHttp(VirtualPagesHttpBase):
             },
         )
 
-    def test_csv_unexpanded_container_omits_placeholder_and_virtual_id_is_pinned(self):
+    def test_csv_container_auto_expands_and_virtual_id_is_pinned(self):
         self._create_books()
 
-        unexpanded = self.client.api_get("/books")
-        expanded = self.client.api_get("/books", params={"expand": "connector-data"})
-        self.assertEqual(unexpanded.status_code, 200)
-        self.assertNotIn("data", unexpanded.json["@components"]["connector-data"])
-        self.assertEqual(expanded.status_code, 200)
+        container_page = self.client.api_get("/books")
+        self.assertEqual(container_page.status_code, 200)
         self.assertEqual(
-            expanded.json["@components"]["connector-data"]["data"]["results"][
+            container_page.json["@components"]["connector-data"]["data"]["results"][
                 "book_id"
             ],
             ["BK0001", "BK0002"],
