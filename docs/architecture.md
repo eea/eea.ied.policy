@@ -87,8 +87,10 @@ container to `IEntityResolver` (`eea.virtualpages.interfaces`) and calls
   `connector-data`, stores it on `virtual.connector_data` so the
   expander serves it without a second Discodata call, and copies any
   `virtual_derived_parameters` into `virtual.data_query` (and the
-  preload's echoed `data_query`). A missing row raises `502 BadGateway`;
-  upstream failures propagate as `502`/`504` uncached. On `@…` sub-path
+  preload's echoed `data_query`). A missing row raises `NotFound` and
+  logs a warning that the known-ID file is stale; upstream failures
+  (timeouts, HTTP 5xx, Discodata `errors` answers) propagate as
+  `502`/`504` uncached. On `@…` sub-path
   requests (such as `…/<id>/@connector-data`), preload is skipped so the
   endpoint runs its own filtered/paged query.
 * **`UNDECIDED` with cold-start opt-in:** when the container has a

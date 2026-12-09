@@ -1,5 +1,6 @@
 """Out-of-band refresh of a virtual container's known-ID file."""
 
+import hashlib
 import logging
 import os
 import time
@@ -30,6 +31,17 @@ def format_failure_reason(err):
     return str(err)[:REASON_LIMIT] or type(err).__name__
 
 
+def _stored_digest(container):
+    known_ids_file = getattr(aq_base(container), "virtual_known_ids", None)
+    if known_ids_file is None:
+        return None
+    hasher = hashlib.sha256()
+    with known_ids_file.open() as stream:
+        for chunk in iter(lambda: stream.read(65536), b""):
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
 def refresh_known_ids(container):
     """Refresh ``virtual_known_ids`` on ``container`` and return the ID count."""
     started = time.monotonic()
@@ -58,19 +70,23 @@ def refresh_known_ids(container):
         raise
 
     payload = ("\n".join(ids) + "\n").encode("utf-8")
-    container.virtual_known_ids = NamedBlobFile(
-        data=payload,
-        contentType="text/plain",
-        filename=f"{container.getId()}-known-ids.txt",
-    )
+    digest = hashlib.sha256(payload).hexdigest()
+    changed = digest != _stored_digest(container)
+    if changed:
+        container.virtual_known_ids = NamedBlobFile(
+            data=payload,
+            contentType="text/plain",
+            filename=f"{container.getId()}-known-ids.txt",
+        )
 
     duration = time.monotonic() - started
     count = len(ids)
     record_refresh_success(container, count)
     logger.info(
-        "Known-ID refresh for %s: outcome=success count=%d duration=%.3fs",
+        "Known-ID refresh for %s: outcome=success count=%d changed=%s duration=%.3fs",
         container_path,
         count,
+        "true" if changed else "false",
         duration,
     )
     return count
