@@ -64,32 +64,44 @@ URL: /<container>/<id>[/sub-path]
 Each virtual container may define three optional fields on the Virtual
 Pages behavior:
 
-* `virtual_id_pattern` — full-match regular expression; IDs that do not
-  match raise `NotFound` without reading the known-ID file.
+* `virtual_id_pattern` — full-match regular expression; enables the
+  existence check for Discodata and CSV containers. IDs that do not
+  match raise `NotFound` without reading the known-ID or CSV file.
 * `virtual_known_ids` — plain-text known-ID file (one virtual ID per
-  line, readable only by editors with `cmf.ModifyPortalContent`). Each
-  Zope process caches a compact sorted 64-bit hash index of the file
-  and rebuilds it automatically when the stored file changes.
+  line, readable only by editors with `cmf.ModifyPortalContent`). Used
+  by Discodata containers (ignored by CSV containers, which resolve from
+  their uploaded `file` directly). Each Zope process caches a compact
+  sorted 64-bit hash index of the file and rebuilds it automatically when
+  the stored file changes.
 * `virtual_derived_parameters` — optional list of entity-row column names
   (e.g. `code_2000`, `site_name`) copied from the preloaded entity row
   into the virtual page's `data_query` filters (replacing existing
-  entries of the same name). The container's SQL must return at most one
-  row per virtual ID.
+  entries of the same name). The container's SQL or CSV must return at
+  most one row per virtual ID.
 
 Before building a virtual page, `VirtualPagesTraverse` adapts the
 container to `IEntityResolver` (`eea.virtualpages.interfaces`) and calls
 `resolve(virtual_id)` → `Resolution.KNOWN`, `UNKNOWN` (raises
 `NotFound`), or `UNDECIDED`.
 
-* **`KNOWN` on a Discodata connector container:** on plain `GET` page
-  requests (no `@…` sub-path on the traversal stack, including
+* **CSV-backed containers** (the container has `dataprovider.files` and
+  an uploaded CSV in `file`): when `virtual_id_pattern` is set, the
+  resolver indexes the `virtual_id_parameter` column of the CSV into the
+  same cached `KnownIdIndex` keyed on the CSV file's oid/serial and
+  column name, ignoring `virtual_known_ids`. Replacing the CSV file
+  rebuilds the index automatically on the next request. If the CSV does
+  not have that column, every ID resolves as `UNKNOWN` and one warning is
+  logged per index build. Without `virtual_id_pattern`, CSV containers
+  return `UNDECIDED` and keep legacy behaviour.
+* **`KNOWN` on a Discodata connector or CSV container:** on plain `GET`
+  page requests (no `@…` sub-path on the traversal stack, including
   `?expand=connector-data`), traversal loads the entity row once via
   `connector-data`, stores it on `virtual.connector_data` so the
-  expander serves it without a second Discodata call, and copies any
+  expander serves it without a second provider read, and copies any
   `virtual_derived_parameters` into `virtual.data_query` (and the
   preload's echoed `data_query`). A missing row raises `NotFound` and
-  logs a warning that the known-ID file is stale; upstream failures
-  (timeouts, HTTP 5xx, Discodata `errors` answers) propagate as
+  logs a warning that the known-ID index is stale; upstream failures on
+  Discodata (timeouts, HTTP 5xx, Discodata `errors` answers) propagate as
   `502`/`504` uncached. On `@…` sub-path
   requests (such as `…/<id>/@connector-data`), preload is skipped so the
   endpoint runs its own filtered/paged query.

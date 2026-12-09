@@ -40,6 +40,8 @@ DEFAULT_DISCODATA_ENDPOINT = "https://discodata.eea.europa.eu/sql"
 CONTAINER_BEHAVIORS = (
     "eea.virtualpages.virtualpages",
     "discodata.connector",
+    "dataprovider.files",
+    "eea.virtualpages.filefield",
     "eea.restapi.parameters",
 )
 
@@ -85,6 +87,7 @@ def create_virtual_container(
     virtual_id_pattern=None,
     virtual_known_ids=None,
     virtual_derived_parameters=None,
+    file=None,
     sql_query=None,
     parameters=None,
     endpoint_url=DEFAULT_DISCODATA_ENDPOINT,
@@ -105,6 +108,8 @@ def create_virtual_container(
         container.virtual_known_ids = virtual_known_ids
     if virtual_derived_parameters is not None:
         container.virtual_derived_parameters = list(virtual_derived_parameters)
+    if file is not None:
+        container.file = file
     if sql_query is not None:
         container.sql_query = sql_query
         container.endpoint_url = endpoint_url

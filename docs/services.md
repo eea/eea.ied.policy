@@ -87,7 +87,9 @@ previous known-ID file and last success record are kept.
 Status codes and responses:
 * `200 OK` — `{"status": "ok", "id_count": <int>}`
 * `400 Bad Request` — `{"status": "error", "reason": "..."}` (missing
-  `virtual_id_parameter`, `sql_query`, `endpoint_url`, or unparseable SQL)
+  `virtual_id_parameter`, `sql_query`, `endpoint_url`, or unparseable SQL),
+  or `{"error": {"type": "BadRequest", "message": "..."}}` on a CSV
+  container (which resolves directly from its CSV file)
 * `401 Unauthorized` / `403 Forbidden` — anonymous or lacking permission
 * `405 Method Not Allowed` — called on a virtual page instead of the container
 * `422 Unprocessable Entity` — distinct values exceeded `VIRTUALPAGES_MAX_KNOWN_IDS`
@@ -114,8 +116,9 @@ database writes). Returns resolver health for the container:
 }
 ```
 
-Status codes: `200 OK`, `401 Unauthorized` / `403 Forbidden`,
-`405 Method Not Allowed` (on a virtual page).
+Status codes: `200 OK`, `400 Bad Request` (on a CSV container, which
+resolves directly from its CSV file), `401 Unauthorized` /
+`403 Forbidden`, `405 Method Not Allowed` (on a virtual page).
 
 ## Things still routed to standard plone.restapi
 

@@ -9,8 +9,8 @@ from zExceptions import NotFound
 from zope.component import getMultiAdapter
 
 from eea.api.dataconnector.exceptions import BadGateway
-from eea.api.dataconnector.interfaces import IConnectorDataProvider
 from eea.virtualpages.interfaces import Resolution
+from eea.virtualpages.resolver import container_provider_kind
 from eea.virtualpages.subscribers import DATA_QUERY_OPERATION
 
 logger = logging.getLogger(__name__)
@@ -18,22 +18,12 @@ logger = logging.getLogger(__name__)
 _MISSING = object()
 
 
-def is_connector_container(container):
-    """Return True when ``container`` is a Discodata connector for virtual entities."""
-    raw = aq_base(container)
-    return bool(
-        IConnectorDataProvider.providedBy(container)
-        and getattr(raw, "sql_query", None)
-        and getattr(raw, "virtual_id_parameter", None)
-    )
-
-
 def needs_cold_start_fallback(container):
     raw = aq_base(container)
     return bool(
         getattr(raw, "virtual_id_pattern", None)
         and getattr(raw, "virtual_known_ids", None) is None
-        and is_connector_container(container)
+        and container_provider_kind(container) == "connector"
     )
 
 
@@ -134,7 +124,8 @@ def _apply_derived_parameters(container, virtual, connector_data):
 
 def preload_entity_row(container, virtual, request, resolution):
     """Load and attach the entity row during traversal when applicable."""
-    if not is_connector_container(container):
+    kind = container_provider_kind(container)
+    if not kind or not getattr(aq_base(container), "virtual_id_parameter", None):
         return
 
     _drop_derived_filters(virtual)

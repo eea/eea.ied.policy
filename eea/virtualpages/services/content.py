@@ -30,6 +30,17 @@ def virtual_page_not_allowed(response, name):
     }
 
 
+def csv_container_not_supported(response, name):
+    """Return 400 for Discodata-only services called on a CSV container."""
+    response.setStatus(400)
+    return {
+        "error": {
+            "type": "BadRequest",
+            "message": f"{name} is not applicable: container resolves from its CSV file.",
+        }
+    }
+
+
 def _method_not_allowed(service, method):
     template_url = aq_parent(aq_inner(service.context)).absolute_url()
     service.request.response.setStatus(405)
