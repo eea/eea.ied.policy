@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import requests
 import transaction
+from ZODB.blob import Blob
 
 from eea.virtualpages.refresh import MAX_KNOWN_IDS_ENV
 from eea.virtualpages.testing import (
@@ -209,6 +210,7 @@ class TestKnownIdsRefreshHttp(VirtualPagesHttpBase):
         ok_msg = ok_logs.records[0].getMessage()
         self.assertIn("outcome=success", ok_msg)
         self.assertIn("count=2", ok_msg)
+        self.assertIn("changed=true", ok_msg)
         self.assertIn("duration=", ok_msg)
 
         with (
@@ -250,6 +252,49 @@ class TestKnownIdsRefreshHttp(VirtualPagesHttpBase):
         self.assertEqual(status["last_success_count"], 2)
         self.assertTrue(status["last_failure_at"])
         self.assertEqual(status["last_failure_reason"], "unexpected failure")
+
+    def test_unchanged_refresh_keeps_file_object_and_changed_refresh_replaces_it(self):
+        with FakeDiscodata(responder=_paged_responder("id_eunis", ["1435", "2000"])):
+            self.assertEqual(
+                self.editor.api_post("/species/@virtual-ids-refresh").status_code, 200
+            )
+        first_file = self.container.virtual_known_ids
+        first_file._p_activate()
+        first_revision = (first_file._p_oid, first_file._p_serial)
+        first_status = self.manager.api_get("/species/@virtual-ids-status").json
+
+        # Same IDs: no blob read, same ZODB file object, last_success_at updated.
+        with (
+            FakeDiscodata(responder=_paged_responder("id_eunis", ["2000", "1435"])),
+            patch.object(Blob, "open", side_effect=AssertionError("blob read")),
+            self.assertLogs("eea.virtualpages.refresh", level="INFO") as unchanged_logs,
+        ):
+            resp = self.editor.api_post("/species/@virtual-ids-refresh")
+
+        self.assertEqual(resp.status_code, 200)
+        same_file = self.container.virtual_known_ids
+        same_file._p_activate()
+        self.assertEqual((same_file._p_oid, same_file._p_serial), first_revision)
+        second_status = self.manager.api_get("/species/@virtual-ids-status").json
+        self.assertNotEqual(
+            second_status["last_success_at"], first_status["last_success_at"]
+        )
+        self.assertEqual(second_status["last_success_count"], 2)
+        self.assertIn("changed=false", unchanged_logs.records[0].getMessage())
+
+        # Different IDs: writes a new file object and logs changed=true.
+        with (
+            FakeDiscodata(responder=_paged_responder("id_eunis", ["1435", "3000"])),
+            self.assertLogs("eea.virtualpages.refresh", level="INFO") as changed_logs,
+        ):
+            resp = self.editor.api_post("/species/@virtual-ids-refresh")
+
+        self.assertEqual(resp.status_code, 200)
+        new_file = self.container.virtual_known_ids
+        new_file._p_activate()
+        self.assertNotEqual((new_file._p_oid, new_file._p_serial), first_revision)
+        self.assertEqual(new_file.data, b"1435\n3000\n")
+        self.assertIn("changed=true", changed_logs.records[0].getMessage())
 
     def test_refresh_on_virtual_page_returns_405(self):
         with FakeDiscodata(responder=_paged_responder("id_eunis", ["1435"])) as fake:
