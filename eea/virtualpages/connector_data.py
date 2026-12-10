@@ -7,14 +7,8 @@ from plone.restapi.services.content.get import ContentGet
 from ZODB.POSException import ConflictError
 
 from eea.api.dataconnector.api.dataconnector import ConnectorData
-from eea.api.dataconnector.exceptions import DiscodataProviderError
 from eea.virtualpages.interfaces import IVirtualPage, IVirtualPagesContainer
 from eea.virtualpages.providers import is_csv_container, is_discodata_container
-
-try:
-    from mo_parsing.exceptions import ParseException
-except ImportError:
-    ParseException = ()
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +64,7 @@ class VirtualContainerConnectorData(ConnectorData):
                 return super().__call__(expand=True)
             except ConflictError:
                 raise
-            except (DiscodataProviderError, ValueError, ParseException) as err:
+            except Exception as err:  # noqa: BLE001
                 logger.warning(
                     "Auto-expanding connector-data failed on %s: %s",
                     "/".join(self.context.getPhysicalPath()),

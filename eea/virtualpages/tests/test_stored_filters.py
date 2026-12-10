@@ -334,6 +334,22 @@ class TestStoredFiltersAndAutoExpandHttp(VirtualPagesHttpBase):
         self.assertEqual(resp.status_code, 200)
         self.assertNotIn("data", resp.json["@components"]["connector-data"])
 
+    def test_container_get_falls_back_to_unexpanded_when_sql_query_is_whitespace(self):
+        container = self._create_discodata_books(
+            container_id="blank-sql",
+            stored_query=[_qrow("book_id", "BK0001")],
+        )
+        container.sql_query = "   "
+        transaction.commit()
+
+        log_cap = self.assertLogs("eea.virtualpages.connector_data", level="WARNING")
+        with FakeDiscodata(responder=_books_responder) as fake, log_cap:
+            resp = self.client.api_get("/blank-sql")
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertNotIn("data", resp.json["@components"]["connector-data"])
+        self.assertEqual(fake.calls, [])
+
     def test_guard_treats_empty_id_default_value_as_no_default(self):
         self._create_discodata_books(
             container_id="empty-default",

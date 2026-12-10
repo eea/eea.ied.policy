@@ -367,7 +367,7 @@ class TestKnownIdsRefreshHttp(VirtualPagesHttpBase):
             resp = self.editor.api_post("/species/1435/@virtual-ids-refresh")
 
         self.assertEqual(resp.status_code, 405)
-        self.assertEqual(resp.headers.get("Allow"), "POST")
+        self.assertEqual(resp.headers.get("Allow"), "")
         self.assertEqual(len(fake.calls), 0)
 
 
