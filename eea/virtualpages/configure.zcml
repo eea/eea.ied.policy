@@ -6,6 +6,11 @@
     xmlns:plone="http://namespaces.plone.org/plone"
     i18n_domain="eea">
 
+    <include
+        package="eea.api.dataconnector"
+        zcml:condition="installed eea.api.dataconnector"
+    />
+
     <five:registerPackage package="." initialize=".initialize" />
 
     <include file="permissions.zcml" />
