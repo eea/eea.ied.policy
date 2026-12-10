@@ -2,6 +2,7 @@
 
 import csv
 import hashlib
+import json
 import logging
 import os
 import re
@@ -24,9 +25,13 @@ from eea.virtualpages.interfaces import (
 from eea.virtualpages.providers import is_csv_container
 
 try:
+    from eea.api.dataconnector.behavior import _row_to_dict
     from eea.api.dataconnector.io_csv import iter_csv_rows
+    from eea.api.dataconnector.queryfilter import allow as queryfilter_allow
 except ImportError:
+    _row_to_dict = None
     iter_csv_rows = None
+    queryfilter_allow = None
 
 logger = logging.getLogger(__name__)
 
@@ -91,15 +96,42 @@ def _warn_csv_fallback(container_path, reason):
     )
 
 
-def _iter_csv_ids(rows, col_idx):
+def _stored_non_id_filters(raw, column):
+    stored = getattr(raw, "data_query", None) or ()
+    excluded = {column} | set(getattr(raw, "virtual_derived_parameters", None) or ())
+    return [
+        row
+        for row in stored
+        if isinstance(row, dict) and row.get("i") and row.get("i") not in excluded
+    ]
+
+
+def _filters_digest(filters):
+    if not filters:
+        return b""
+    encoded = json.dumps(filters, sort_keys=True, default=str).encode("utf-8")
+    return hashlib.blake2b(encoded, digest_size=8).digest()
+
+
+def _iter_csv_ids(rows, header_row, col_idx, filters):
+    keys = set(header_row) if filters else None
+    filter_active = bool(
+        filters and queryfilter_allow is not None and _row_to_dict is not None
+    )
     for row in rows:
+        if filter_active and not queryfilter_allow(
+            filters, _row_to_dict(header_row, row), keys
+        ):
+            continue
         if col_idx < len(row) and row[col_idx] is not None:
             raw_id = str(row[col_idx]).encode("utf-8")
             if raw_id:
                 yield raw_id
 
 
-def _build_csv_index(csv_file, column, container_path):
+def _build_csv_index(csv_file, column, filters, container_path):
+    if iter_csv_rows is None:
+        return None
     try:
         rows = iter_csv_rows(csv_file)
         header_row = next(rows, None) if rows is not None else None
@@ -109,7 +141,9 @@ def _build_csv_index(csv_file, column, container_path):
         if not column or column not in header_row:
             _warn_csv_fallback(container_path, f"missing column {column or '<unset>'}")
             return None
-        index = _build_index(_iter_csv_ids(rows, header_row.index(column)))
+        index = _build_index(
+            _iter_csv_ids(rows, header_row, header_row.index(column), filters)
+        )
     except (csv.Error, UnicodeDecodeError, OSError):
         _warn_csv_fallback(container_path, "unreadable")
         return None
@@ -157,13 +191,17 @@ def _known_ids_index(container_path, known_ids_file):
     )
 
 
-def _csv_ids_index(container_path, csv_file, column):
+def _csv_ids_index(container_path, csv_file, column, filters):
     file_revision = _file_revision(csv_file)
-    revision = (*file_revision, column) if file_revision is not None else None
+    revision = (
+        (*file_revision, column, _filters_digest(filters))
+        if file_revision is not None
+        else None
+    )
     return _get_index(
         container_path,
         revision,
-        lambda: _build_csv_index(csv_file, column, container_path),
+        lambda: _build_csv_index(csv_file, column, filters, container_path),
     )
 
 
@@ -214,7 +252,8 @@ class EntityResolver:
                 counters.record("undecided")
                 return Resolution.UNDECIDED
             column = getattr(raw, "virtual_id_parameter", None)
-            index = _csv_ids_index(container_path, raw.file, column)
+            filters = _stored_non_id_filters(raw, column)
+            index = _csv_ids_index(container_path, raw.file, column, filters)
             if index is None:
                 counters.record("undecided")
                 return Resolution.UNDECIDED

@@ -8,10 +8,14 @@ from plone.restapi.interfaces import IExpandableElement
 from zExceptions import NotFound
 from zope.component import getMultiAdapter
 
-from eea.api.dataconnector.exceptions import BadGateway
 from eea.virtualpages.interfaces import Resolution
 from eea.virtualpages.providers import container_provider_kind, is_discodata_container
 from eea.virtualpages.subscribers import DATA_QUERY_OPERATION
+
+try:
+    from eea.api.dataconnector.exceptions import BadGateway
+except ImportError:
+    BadGateway = None
 
 logger = logging.getLogger(__name__)
 
@@ -30,8 +34,7 @@ def needs_cold_start_fallback(container):
 def _is_plain_page_request(request):
     if request.get("REQUEST_METHOD", "GET") != "GET":
         return False
-    stack = request.get("TraversalRequestNameStack") or ()
-    return not any(segment.startswith("@") for segment in stack)
+    return not (request.get("TraversalRequestNameStack") or ())
 
 
 @contextmanager
@@ -78,7 +81,8 @@ def load_entity_row(virtual, request, *, store_preload=True):
         connector_data = connector(expand=True)["connector-data"]
 
     if connector_data["data"]["metadata"].get("discodata_errors"):
-        raise BadGateway(f"Discodata reported errors for virtual ID {virtual.id!r}")
+        error_cls = BadGateway or RuntimeError
+        raise error_cls(f"Discodata reported errors for virtual ID {virtual.id!r}")
 
     if not connector_data["data"]["results"]:
         return None
