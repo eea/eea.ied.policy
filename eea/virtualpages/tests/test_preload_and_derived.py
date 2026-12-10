@@ -398,6 +398,7 @@ class TestPreloadAndDerivedParametersHttp(VirtualPagesHttpBase):
 
         self.assertEqual(first.status_code, 200)
         self.assertEqual(not_modified.status_code, 304)
+        self.assertEqual(not_modified.headers.get("ETag"), etag1)
 
         with FakeDiscodata(rows=[{"id_eunis": "1435", "name": "Eurasian lynx"}]):
             updated = self.client.request(

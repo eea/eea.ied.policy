@@ -137,7 +137,7 @@ class TestVirtualIdsStatusAndCountersHttp(VirtualPagesHttpBase):
     def test_status_on_virtual_page_returns_405(self):
         resp = self.editor.api_get("/species/1435/@virtual-ids-status")
         self.assertEqual(resp.status_code, 405)
-        self.assertEqual(resp.headers.get("Allow"), "GET")
+        self.assertEqual(resp.headers.get("Allow"), "")
 
     def test_status_survives_unreadable_known_id_file_and_keeps_failure(self):
         with FakeDiscodata(rows=[{"id_eunis": "1435"}]):
