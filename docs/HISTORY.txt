@@ -3,6 +3,9 @@ Changelog
 
 1.1-dev0 - (unreleased)
 ---------------------------
+* Change: Require Python >= 3.10 (classifiers 3.10–3.13, Plone 6.0 & 6.1) in
+  ``setup.py`` and add GitHub Actions CI workflow (refs #310349).
+  [eea]
 * Fix: Honour stored non-ID ``data_query`` presets when building CSV and
   Discodata known-ID sets, restrict auto-expand to directly published
   container ``ContentGet`` requests (gracefully falling back on upstream/SQL
