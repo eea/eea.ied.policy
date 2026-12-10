@@ -86,10 +86,8 @@ class TestColdStartFallbackHttp(VirtualPagesHttpBase):
         def responder(call):
             return outcomes.pop(0)
 
-        with (
-            FakeDiscodata(responder=responder) as fake,
-            patch.dict(os.environ, {"DISCODATA_CIRCUIT_COOLDOWN": "0"}),
-        ):
+        cooldown = patch.dict(os.environ, {"DISCODATA_CIRCUIT_COOLDOWN": "0"})
+        with FakeDiscodata(responder=responder) as fake, cooldown:
             timed_out = self.client.api_get("/species/1435")
             bad_gateway = self.client.api_get("/species/1435")
             recovered = self.client.api_get(
@@ -164,20 +162,18 @@ class TestColdStartFallbackHttp(VirtualPagesHttpBase):
 
     def test_visitor_requests_during_cold_start_commit_no_database_writes(self):
         before = self.db.lastTransaction()
-        with (
-            FakeDiscodata(responder=_species_responder),
-            patch.dict(os.environ, {"DISCODATA_CIRCUIT_COOLDOWN": "0"}),
-        ):
+        cooldown = patch.dict(os.environ, {"DISCODATA_CIRCUIT_COOLDOWN": "0"})
+        with FakeDiscodata(responder=_species_responder), cooldown:
             self.assertEqual(self.client.api_get("/species/1435").status_code, 200)
             self.assertEqual(self.client.api_get("/species/9999").status_code, 404)
             self.assertEqual(
                 self.client.api_get("/species/not-digits").status_code, 404
             )
 
-        with (
-            FakeDiscodata(responder=lambda call: requests.ReadTimeout("timed out")),
-            patch.dict(os.environ, {"DISCODATA_CIRCUIT_COOLDOWN": "0"}),
-        ):
+        timeout_fake = FakeDiscodata(
+            responder=lambda call: requests.ReadTimeout("timed out")
+        )
+        with timeout_fake, cooldown:
             self.assertEqual(self.client.api_get("/species/1435").status_code, 504)
 
         self.assertEqual(self.db.lastTransaction(), before)

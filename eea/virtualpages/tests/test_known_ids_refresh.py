@@ -9,8 +9,10 @@ import requests
 import transaction
 from plone.namedfile.file import NamedBlobFile
 from ZODB.blob import Blob
+from ZODB.POSException import ConflictError
 
 from eea.virtualpages import resolver
+from eea.virtualpages.refresh import refresh_known_ids
 from eea.virtualpages.testing import (
     FakeDiscodata,
     FakeDiscodataResponse,
@@ -60,10 +62,8 @@ class TestKnownIdsRefreshHttp(VirtualPagesHttpBase):
 
     def test_editor_refresh_writes_known_id_file_across_pages(self):
         fake = FakeDiscodata(responder=_paged_responder("id_eunis", [2000, 1435, 3000]))
-        with (
-            fake,
-            patch.dict(os.environ, {"DISCODATA_DISTINCT_PAGE_SIZE": "2"}),
-        ):
+        page_env = patch.dict(os.environ, {"DISCODATA_DISTINCT_PAGE_SIZE": "2"})
+        with fake, page_env:
             resp = self.editor.api_post("/species/@virtual-ids-refresh")
 
         self.assertEqual(resp.status_code, 200)
@@ -205,10 +205,11 @@ class TestKnownIdsRefreshHttp(VirtualPagesHttpBase):
             self.assertEqual(self.client.api_get("/species/1435").status_code, 200)
 
     def test_each_refresh_logs_one_line_with_outcome(self):
-        with (
-            FakeDiscodata(responder=_paged_responder("id_eunis", ["1435", "2000"])),
-            self.assertLogs("eea.virtualpages.refresh", level="INFO") as ok_logs,
-        ):
+        fake_ok = FakeDiscodata(
+            responder=_paged_responder("id_eunis", ["1435", "2000"])
+        )
+        ok_cap = self.assertLogs("eea.virtualpages.refresh", level="INFO")
+        with fake_ok, ok_cap as ok_logs:
             self.assertEqual(
                 self.editor.api_post("/species/@virtual-ids-refresh").status_code, 200
             )
@@ -220,10 +221,11 @@ class TestKnownIdsRefreshHttp(VirtualPagesHttpBase):
         self.assertIn("changed=true", ok_msg)
         self.assertIn("duration=", ok_msg)
 
-        with (
-            FakeDiscodata(responder=lambda call: requests.ReadTimeout("timed out")),
-            self.assertLogs("eea.virtualpages.refresh", level="INFO") as err_logs,
-        ):
+        fake_err = FakeDiscodata(
+            responder=lambda call: requests.ReadTimeout("timed out")
+        )
+        err_cap = self.assertLogs("eea.virtualpages.refresh", level="INFO")
+        with fake_err, err_cap as err_logs:
             self.assertEqual(
                 self.editor.api_post("/species/@virtual-ids-refresh").status_code, 504
             )
@@ -271,10 +273,11 @@ class TestKnownIdsRefreshHttp(VirtualPagesHttpBase):
         first_status = self.manager.api_get("/species/@virtual-ids-status").json
 
         # Same IDs: keeps the same ZODB file object, updates last_success_at.
-        with (
-            FakeDiscodata(responder=_paged_responder("id_eunis", ["2000", "1435"])),
-            self.assertLogs("eea.virtualpages.refresh", level="INFO") as unchanged_logs,
-        ):
+        same_fake = FakeDiscodata(
+            responder=_paged_responder("id_eunis", ["2000", "1435"])
+        )
+        log_cap = self.assertLogs("eea.virtualpages.refresh", level="INFO")
+        with same_fake, log_cap as unchanged_logs:
             resp = self.editor.api_post("/species/@virtual-ids-refresh")
 
         self.assertEqual(resp.status_code, 200)
@@ -295,10 +298,11 @@ class TestKnownIdsRefreshHttp(VirtualPagesHttpBase):
             filename="manual.txt",
         )
         transaction.commit()
-        with (
-            FakeDiscodata(responder=_paged_responder("id_eunis", ["1435", "2000"])),
-            self.assertLogs("eea.virtualpages.refresh", level="INFO") as overwritten,
-        ):
+        overwrite_fake = FakeDiscodata(
+            responder=_paged_responder("id_eunis", ["1435", "2000"])
+        )
+        log_cap = self.assertLogs("eea.virtualpages.refresh", level="INFO")
+        with overwrite_fake, log_cap as overwritten:
             resp = self.editor.api_post("/species/@virtual-ids-refresh")
 
         self.assertEqual(resp.status_code, 200)
@@ -309,10 +313,11 @@ class TestKnownIdsRefreshHttp(VirtualPagesHttpBase):
         before_change = self.container.virtual_known_ids
         before_change._p_activate()
         before_revision = (before_change._p_oid, before_change._p_serial)
-        with (
-            FakeDiscodata(responder=_paged_responder("id_eunis", ["1435", "3000"])),
-            self.assertLogs("eea.virtualpages.refresh", level="INFO") as changed_logs,
-        ):
+        change_fake = FakeDiscodata(
+            responder=_paged_responder("id_eunis", ["1435", "3000"])
+        )
+        log_cap = self.assertLogs("eea.virtualpages.refresh", level="INFO")
+        with change_fake, log_cap as changed_logs:
             resp = self.editor.api_post("/species/@virtual-ids-refresh")
 
         self.assertEqual(resp.status_code, 200)
@@ -329,11 +334,10 @@ class TestKnownIdsRefreshHttp(VirtualPagesHttpBase):
             )
         initial_status = self.manager.api_get("/species/@virtual-ids-status").json
 
-        with (
-            FakeDiscodata(responder=_paged_responder("id_eunis", ["1435", "2000"])),
-            patch.object(Blob, "open", side_effect=OSError("blob read failed")),
-            self.assertLogs("eea.virtualpages.refresh", level="ERROR") as logs,
-        ):
+        fake = FakeDiscodata(responder=_paged_responder("id_eunis", ["1435", "2000"]))
+        blob_err = patch.object(Blob, "open", side_effect=OSError("blob read failed"))
+        log_cap = self.assertLogs("eea.virtualpages.refresh", level="ERROR")
+        with fake, blob_err, log_cap as logs:
             resp = self.editor.api_post("/species/@virtual-ids-refresh")
 
         self.assertEqual(resp.status_code, 500)
@@ -346,11 +350,24 @@ class TestKnownIdsRefreshHttp(VirtualPagesHttpBase):
         self.assertEqual(status["last_success_at"], initial_status["last_success_at"])
         self.assertEqual(status["last_failure_reason"], "blob read failed")
 
+    def test_conflict_error_propagates_without_recording_failure(self):
+        conflict_patch = patch(
+            "eea.virtualpages.refresh.distinct_column_values",
+            side_effect=ConflictError("write conflict"),
+        )
+        with conflict_patch, self.assertRaises(ConflictError):
+            refresh_known_ids(self.container)
+
+        status = self.manager.api_get("/species/@virtual-ids-status").json
+        self.assertIsNone(status["last_failure_at"])
+        self.assertIsNone(status["last_failure_reason"])
+
     def test_refresh_on_virtual_page_returns_405(self):
         with FakeDiscodata(responder=_paged_responder("id_eunis", ["1435"])) as fake:
             resp = self.editor.api_post("/species/1435/@virtual-ids-refresh")
 
         self.assertEqual(resp.status_code, 405)
+        self.assertEqual(resp.headers.get("Allow"), "POST")
         self.assertEqual(len(fake.calls), 0)
 
 

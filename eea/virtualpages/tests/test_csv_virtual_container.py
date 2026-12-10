@@ -253,6 +253,11 @@ class TestCsvVirtualContainerHttp(VirtualPagesHttpBase):
                 self.assertEqual(self.client.get("/books/BK9999").status_code, 200)
                 self.assertEqual(self.client.get("/books/bad-id").status_code, 404)
 
+        # Virtual page API GET must not embed the CSV when the ID column is missing.
+        api_resp = self.client.api_get("/books/BK0001")
+        self.assertEqual(api_resp.status_code, 200)
+        self.assertNotIn("data", api_resp.json["@components"]["connector-data"])
+
         self.assertEqual(len(logs.records), 1)
         msg = logs.records[0].getMessage()
         self.assertIn("/plone/books", msg)
@@ -279,10 +284,9 @@ class TestCsvVirtualContainerHttp(VirtualPagesHttpBase):
     def test_csv_over_cap_falls_back_to_undecided_and_caches_warning(self):
         self._create_books()
 
-        with (
-            patch.object(resolver, "MAX_KNOWN_IDS", 1),
-            self.assertLogs("eea.virtualpages.resolver", level="WARNING") as logs,
-        ):
+        cap_patch = patch.object(resolver, "MAX_KNOWN_IDS", 1)
+        log_cap = self.assertLogs("eea.virtualpages.resolver", level="WARNING")
+        with cap_patch, log_cap as logs:
             self.assertEqual(self.client.get("/books/BK0001").status_code, 200)
             with patch.object(Blob, "open", side_effect=AssertionError("blob re-read")):
                 self.assertEqual(self.client.get("/books/BK9999").status_code, 200)

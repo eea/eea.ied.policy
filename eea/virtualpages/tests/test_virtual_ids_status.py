@@ -6,6 +6,7 @@ from unittest.mock import patch
 import requests
 import transaction
 from plone.namedfile.file import NamedBlobFile
+from ZODB.blob import Blob
 
 from eea.virtualpages import counters
 from eea.virtualpages.testing import (
@@ -136,6 +137,30 @@ class TestVirtualIdsStatusAndCountersHttp(VirtualPagesHttpBase):
     def test_status_on_virtual_page_returns_405(self):
         resp = self.editor.api_get("/species/1435/@virtual-ids-status")
         self.assertEqual(resp.status_code, 405)
+        self.assertEqual(resp.headers.get("Allow"), "GET")
+
+    def test_status_survives_unreadable_known_id_file_and_keeps_failure(self):
+        with FakeDiscodata(rows=[{"id_eunis": "1435"}]):
+            self.assertEqual(
+                self.editor.api_post("/species/@virtual-ids-refresh").status_code, 200
+            )
+        with FakeDiscodata(responder=lambda call: requests.ReadTimeout("timed out")):
+            self.assertEqual(
+                self.editor.api_post("/species/@virtual-ids-refresh").status_code, 504
+            )
+
+        blob_err = patch.object(Blob, "open", side_effect=OSError("blob missing"))
+        log_cap = self.assertLogs("eea.virtualpages.status", level="WARNING")
+        with blob_err, log_cap:
+            resp = self.editor.api_get("/species/@virtual-ids-status")
+
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json
+        self.assertTrue(body["configured"])
+        self.assertIsNone(body["id_count"])
+        self.assertIsNone(body["known_id_file_size"])
+        self.assertTrue(body["last_failure_at"])
+        self.assertIn("timeout", body["last_failure_reason"].lower())
 
     def test_periodic_counters_log_known_unknown_malformed_and_undecided_and_reset(
         self,
@@ -154,21 +179,17 @@ class TestVirtualIdsStatusAndCountersHttp(VirtualPagesHttpBase):
         )
         transaction.commit()
 
-        with (
-            FakeDiscodata(rows=[{"id_eunis": "1435"}]),
-            self.assertNoLogs("eea.virtualpages.counters", level="INFO"),
-        ):
+        no_logs = self.assertNoLogs("eea.virtualpages.counters", level="INFO")
+        with FakeDiscodata(rows=[{"id_eunis": "1435"}]), no_logs:
             self.assertEqual(self.client.api_get("/species/1435").status_code, 200)
             self.assertEqual(self.client.api_get("/species/9999").status_code, 404)
             self.assertEqual(
                 self.client.api_get("/species/not-a-number").status_code, 404
             )
 
-        with (
-            FakeDiscodata(),
-            patch.object(counters, "LOG_INTERVAL", 0.0),
-            self.assertLogs("eea.virtualpages.counters", level="INFO") as logs,
-        ):
+        zero_interval = patch.object(counters, "LOG_INTERVAL", 0.0)
+        log_cap = self.assertLogs("eea.virtualpages.counters", level="INFO")
+        with FakeDiscodata(), zero_interval, log_cap as logs:
             self.assertEqual(self.client.api_get("/unconfigured/abc").status_code, 200)
 
         self.assertEqual(len(logs.records), 1)
@@ -178,11 +199,9 @@ class TestVirtualIdsStatusAndCountersHttp(VirtualPagesHttpBase):
         self.assertIn("malformed=1", msg)
         self.assertIn("undecided=1", msg)
 
-        with (
-            FakeDiscodata(rows=[{"id_eunis": "1435"}]),
-            patch.object(counters, "LOG_INTERVAL", 0.0),
-            self.assertLogs("eea.virtualpages.counters", level="INFO") as next_logs,
-        ):
+        fake = FakeDiscodata(rows=[{"id_eunis": "1435"}])
+        log_cap = self.assertLogs("eea.virtualpages.counters", level="INFO")
+        with fake, zero_interval, log_cap as next_logs:
             self.assertEqual(self.client.api_get("/species/1435").status_code, 200)
 
         self.assertEqual(len(next_logs.records), 1)
