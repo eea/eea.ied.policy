@@ -10,7 +10,7 @@ class VirtualIdsStatusGet(Service):
     """GET @virtual-ids-status on a virtual container."""
 
     def reply(self):
-        error = discodata_only(self, "GET @virtual-ids-status")
+        error = discodata_only(self, "GET @virtual-ids-status", allow="GET")
         if error is not None:
             return error
 
