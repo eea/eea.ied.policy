@@ -77,7 +77,9 @@ Pages behavior:
   (e.g. `code_2000`, `site_name`) copied from the preloaded entity row
   into the virtual page's `data_query` filters (replacing existing
   entries of the same name). The container's SQL or CSV must return at
-  most one row per virtual ID.
+  most one row per virtual ID. If the container's SQL joins multiple
+  tables, declare `table*<virtual_id_parameter>` in `parameters` so the
+  virtual-ID filter is table-qualified.
 
 Before building a virtual page, `VirtualPagesTraverse` adapts the
 container to `IEntityResolver` (`eea.virtualpages.interfaces`) and calls
@@ -161,12 +163,21 @@ preset):
   kept. Request filters merge in by index, replacing matching stored
   presets except the pinned virtual ID on a virtual page.
 * **Pages (`GET /<container>`, `GET /<container>/<id>`):** all stored
-  filters apply (including the ID default) and `connector-data` is
-  auto-expanded by the backend (`VirtualContainerConnectorData`), so no
-  frontend `apiExpanders` are required.
-* **Guard:** a Discodata container whose stored `data_query` has no row
-  for its `virtual_id_parameter` is not auto-expanded on the container
-  page, avoiding an unfiltered upstream query per page view.
+  filters apply (including the ID default). Container pages auto-expand
+  `connector-data` only when the container itself is the published
+  object (never inside parent `?fullobjects=1` or `@search` listings),
+  while known virtual pages serve their traversal preload.
+* **Guard:** a Discodata container whose stored `data_query` has no
+  non-empty row for its `virtual_id_parameter` is not auto-expanded on
+  the container page, avoiding an unfiltered upstream query per page
+  view. Upstream or SQL-parse errors during automatic expansion are
+  logged and fall back to the unexpanded component.
+* **Known-ID set & stored filters:** both CSV index builds and Discodata
+  `@virtual-ids-refresh` apply the container's stored `data_query`
+  presets (every row other than the virtual-ID default) when deciding
+  which IDs exist. After changing a Discodata container's stored
+  filters, run `@virtual-ids-refresh` so `virtual_known_ids` reflects
+  the new filter set.
 * **Non-virtual pages:** keep the standard `eea.api.dataconnector` rule
   (request filters replace stored filters; `connector-data` is not
   auto-expanded).
