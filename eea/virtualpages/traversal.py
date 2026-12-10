@@ -16,18 +16,25 @@ from zExceptions import NotFound
 
 from eea.virtualpages.transient import TransientJar
 
-from zope.component import adapter
+from zope.component import adapter, queryAdapter
 from zope.event import notify
 from zope.interface import alsoProvides, implementer
 from zope.publisher.interfaces import IPublishTraverse
 from zope.publisher.interfaces.browser import IBrowserRequest
 
-from eea.virtualpages.events import VirtualPageBuiltEvent
+from eea.virtualpages.events import NOT_FOUND_FLAG, VirtualPageBuiltEvent
 from eea.virtualpages.interfaces import (
+    IEntityResolver,
     IVirtualPage,
     IVirtualPagesBehavior,
     IVirtualPagesContainer,
+    Resolution,
 )
+
+try:
+    from eea.virtualpages.preload import preload_entity_row
+except ImportError:
+    preload_entity_row = None
 
 
 # Names that must NOT be intercepted: REST API verbs, Plone management views,
@@ -82,8 +89,7 @@ def _build_virtual(template, name, request):
     event = VirtualPageBuiltEvent(template, wrapped, name, request)
     notify(event)
 
-    not_found = getattr(virtual, "_v_not_found", False)
-    if not_found:
+    if getattr(virtual, NOT_FOUND_FLAG, False):
         raise NotFound()
 
     # Stash the set of fields that we (or subscribers) virtualized; the
@@ -96,6 +102,9 @@ def _build_virtual(template, name, request):
             "title",
             "virtual_pages_enabled",
             "virtual_id_parameter",
+            "virtual_id_pattern",
+            "virtual_known_ids",
+            "virtual_derived_parameters",
         }
         | event.overrides
     )
@@ -132,4 +141,15 @@ class VirtualPagesTraverse(DexterityPublishTraverse):
         if real is not None:
             return real
 
-        return _build_virtual(self.context, name, request)
+        resolution = None
+        resolver = queryAdapter(self.context, IEntityResolver)
+        if resolver is not None:
+            resolution = resolver.resolve(name)
+            if resolution is Resolution.UNKNOWN:
+                raise NotFound(self.context, name, request)
+
+        virtual = _build_virtual(self.context, name, request)
+        if preload_entity_row is not None:
+            preload_entity_row(self.context, virtual, request, resolution)
+
+        return virtual

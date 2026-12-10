@@ -27,11 +27,13 @@ setup(
         "Framework :: Plone",
         "Framework :: Plone :: Addon",
         "Framework :: Plone :: 6.0",
+        "Framework :: Plone :: 6.1",
         "Programming Language :: Python",
         "Programming Language :: Python :: 3 :: Only",
-        "Programming Language :: Python :: 3.8",
-        "Programming Language :: Python :: 3.9",
         "Programming Language :: Python :: 3.10",
+        "Programming Language :: Python :: 3.11",
+        "Programming Language :: Python :: 3.12",
+        "Programming Language :: Python :: 3.13",
         "Operating System :: OS Independent",
         "License :: OSI Approved :: GNU General Public License v2 (GPLv2)",
     ],
@@ -44,6 +46,7 @@ setup(
     namespace_packages=["eea"],
     include_package_data=True,
     zip_safe=False,
+    python_requires=">=3.10",
     install_requires=[
         "setuptools",
         "plone.api",
@@ -52,7 +55,7 @@ setup(
         "Products.GenericSetup",
         "requests",
     ],
-    extras_require={"test": ["plone.app.testing"]},
+    extras_require={"test": ["plone.app.testing", "webtest"]},
     entry_points="""
     [z3c.autoinclude.plugin]
     target = plone

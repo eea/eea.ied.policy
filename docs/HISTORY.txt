@@ -3,6 +3,78 @@ Changelog
 
 1.1-dev0 - (unreleased)
 ---------------------------
+* Fix: Include ``eea.api.dataconnector`` ZCML before conditional registrations,
+  catch all non-``ConflictError`` failures on container auto-expand, send an
+  empty ``Allow`` header on virtual-page 405 responses for
+  ``@virtual-ids-refresh`` and ``@virtual-ids-status``, include ``ETag`` on
+  304 virtual-page responses, and document declared ``parameters`` for
+  Discodata refresh stored filters (refs #310349).
+  [eea]
+* Change: Require Python >= 3.10 (classifiers 3.10–3.13, Plone 6.0 & 6.1) in
+  ``setup.py`` and add GitHub Actions CI workflow (refs #310349).
+  [eea]
+* Fix: Honour stored non-ID ``data_query`` presets when building CSV and
+  Discodata known-ID sets, restrict auto-expand to directly published
+  container ``ContentGet`` requests (gracefully falling back on upstream/SQL
+  errors and treating empty default values as unguarded), hash preloaded
+  ``connector_data`` results in virtual page ETags, require an empty traversal
+  stack for preload, set accurate ``Allow`` headers on 405 responses, re-raise
+  ``ConflictError`` on refresh, survive unreadable known-ID blobs in
+  ``@virtual-ids-status``, use ``datetime.timezone.utc``, and gate
+  dataconnector registrations on the ``eea-dataconnector-virtual-ids`` ZCML
+  feature (refs #310349).
+  [eea]
+* Feature: Auto-expand ``connector-data`` on virtual container ``GET`` pages
+  (guarded for Discodata containers without a stored virtual-ID filter so they
+  do not run unfiltered queries per view) to match the merged stored-filter
+  rules in ``eea.api.dataconnector``. Note for IED: this also applies to the
+  ``facility`` virtual container when it carries stored filters (refs #310349).
+  [eea]
+* Fix: Fall back to ``UNDECIDED`` (caching one warning per revision) when a
+  CSV container's file is unreadable, missing ``virtual_id_parameter``, or
+  exceeds ``VIRTUALPAGES_MAX_KNOWN_IDS``, and record/log storage read errors
+  during ``@virtual-ids-refresh`` (refs #310349).
+  [eea]
+* Support CSV-backed virtual containers (``dataprovider.files`` + stored
+  ``file``): when ``virtual_id_pattern`` is set, index the CSV's
+  ``virtual_id_parameter`` column in-process, preload matching rows and apply
+  ``virtual_derived_parameters`` on plain GETs, and return 400 on
+  ``@virtual-ids-refresh`` and ``@virtual-ids-status`` (refs #310349).
+  [eea]
+* Preload the entity row on plain page requests for known virtual IDs on
+  Discodata connector containers (returning 404 with a stale-file warning if
+  no row is found, propagating 502/504 on upstream/SQL errors, and skipping
+  preload on ``@…`` sub-paths), and add ``virtual_derived_parameters`` to copy
+  entity-row columns into ``data_query`` and the preload payload
+  (refs #310349).
+  [eea]
+* Skip writing a new known-ID blob on ``@virtual-ids-refresh`` when the
+  sha256 digest matches the stored file, logging ``changed=false`` while still
+  recording the refresh timestamp (refs #310349).
+  [eea]
+* Add opt-in cold-start entity-row fallback in traversal for Discodata
+  connector containers with ``virtual_id_pattern`` and no known-ID file yet,
+  reusing ``connector-data`` for preload and propagating 502/504 upstream
+  failures uncached (refs #310349).
+  [eea]
+* Add read-only ``GET @virtual-ids-status`` service on virtual containers and
+  periodic per-process resolver log counters for known, unknown, malformed and
+  undecided answers (refs #310349).
+  [eea]
+* Add protected ``POST @virtual-ids-refresh`` action and
+  ``eea.virtualpages: Refresh known IDs`` permission to refresh a virtual
+  container's known-ID file from its own connector SQL, with configurable ID
+  cap, failure-safe preservation, status annotation, and one-line logging
+  (refs #310349).
+  [eea]
+* Add entity resolver interface, ``virtual_id_pattern`` and
+  ``virtual_known_ids`` behavior fields, compact 64-bit hash index, and
+  traversal check (refs #310349).
+  [eea]
+* Add offline Plone HTTP test seam, fake Discodata endpoint, characterisation
+  tests, and unify the missing virtual page flag to ``_v_not_found``
+  (refs #310349).
+  [eea]
 
 1.0 - (2026-08-18)
 ---------------------------

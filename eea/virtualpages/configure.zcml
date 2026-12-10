@@ -6,8 +6,14 @@
     xmlns:plone="http://namespaces.plone.org/plone"
     i18n_domain="eea">
 
+    <include
+        package="eea.api.dataconnector"
+        zcml:condition="installed eea.api.dataconnector"
+    />
+
     <five:registerPackage package="." initialize=".initialize" />
 
+    <include file="permissions.zcml" />
     <include file="behaviors.zcml" />
 
     <genericsetup:registerProfile
@@ -41,7 +47,7 @@
            zope.publisher.interfaces.browser.IBrowserRequest"
     />
 
-    <!-- Virtual page services: GET (with ETag + 404 hook), POST/DELETE
+    <!-- Virtual page services: GET (with ETag), POST/DELETE
          (405), PATCH (already routes writes to template), @types
          (filters virtualized fields), @workflow POST/PATCH (405). -->
 
@@ -98,11 +104,48 @@
         name="@workflow"
     />
 
+    <plone:service
+        method="POST"
+        name="@virtual-ids-refresh"
+        factory=".services.refresh.VirtualIdsRefreshPost"
+        for=".interfaces.IVirtualPagesContainer"
+        permission="eea.virtualpages.RefreshKnownIds"
+        zcml:condition="have eea-dataconnector-virtual-ids"
+    />
+
+    <plone:service
+        method="GET"
+        name="@virtual-ids-status"
+        factory=".services.status.VirtualIdsStatusGet"
+        for=".interfaces.IVirtualPagesContainer"
+        permission="eea.virtualpages.RefreshKnownIds"
+    />
+
     <!-- Lock operations on a virtual proxy redirect to the template. -->
     <adapter factory=".lockable.VirtualPageLockable" />
 
     <!-- Annotate the JSON payload with `is_virtual` + `virtual_id`. -->
     <adapter factory=".serializer.VirtualPageSerializer" />
+
+    <adapter factory=".resolver.EntityResolver" />
+
+    <adapter
+        factory=".connector_data.VirtualContainerConnectorData"
+        provides="plone.restapi.interfaces.IExpandableElement"
+        name="connector-data"
+        for="eea.api.dataconnector.interfaces.IConnectorDataProvider
+             .interfaces.IEeaVirtualPagesLayer"
+        zcml:condition="have eea-dataconnector-virtual-ids"
+    />
+
+    <adapter
+        factory=".connector_data.VirtualContainerConnectorData"
+        provides="plone.restapi.interfaces.IExpandableElement"
+        name="connector-data"
+        for="eea.api.dataconnector.interfaces.IFileDataProvider
+             .interfaces.IEeaVirtualPagesLayer"
+        zcml:condition="have eea-dataconnector-virtual-ids"
+    />
 
     <subscriber handler=".subscribers.inject_virtual_id_param" />
     <subscriber handler=".subscribers.facility_inject_site_inspire_id" />

@@ -1,22 +1,57 @@
 """Content services for virtual pages.
 
-* `VirtualPageGet`  — adds 404 hook (when `_v_virtual_missing` is set)
-                      and ETag/If-None-Match support on top of the
+* `VirtualPageGet`  — adds ETag/If-None-Match support on top of the
                       standard ContentGet.
 * `VirtualPagePost` / `VirtualPageDelete` — return 405 because writes
                       to a transient proxy are nonsensical; redirect
                       message points at the real template.
 """
 
+import json
 from hashlib import sha1
 
 from Acquisition import aq_base, aq_inner, aq_parent
 from plone.restapi.services import Service
 from plone.restapi.services.content.get import ContentGet
 
+from eea.virtualpages.interfaces import IVirtualPage
+from eea.virtualpages.providers import is_csv_container
 
-def _allow_header(response):
-    response.setHeader("Allow", "GET, PATCH")
+
+def _allow_header(response, allow="GET, PATCH"):
+    response.setHeader("Allow", allow)
+
+
+def virtual_page_not_allowed(response, name):
+    """Return 405 for container-only services called on a virtual page."""
+    response.setStatus(405)
+    _allow_header(response, "")
+    return {
+        "error": {
+            "type": "MethodNotAllowed",
+            "message": f"{name} is not allowed on a virtual page.",
+        }
+    }
+
+
+def csv_container_not_supported(response, name):
+    """Return 400 for Discodata-only services called on a CSV container."""
+    response.setStatus(400)
+    return {
+        "error": {
+            "type": "BadRequest",
+            "message": f"{name} is not applicable: container resolves from its CSV file.",
+        }
+    }
+
+
+def discodata_only(service, name):
+    """Return an error body for Discodata-only services called elsewhere."""
+    if IVirtualPage.providedBy(service.context):
+        return virtual_page_not_allowed(service.request.response, name)
+    if is_csv_container(service.context):
+        return csv_container_not_supported(service.request.response, name)
+    return None
 
 
 def _method_not_allowed(service, method):
@@ -52,29 +87,24 @@ def _compute_etag(virtual):
         getattr(base, "id", ""),
         ",".join(sorted(overrides)),
     ]
+    preloaded = getattr(base, "connector_data", None)
+    if isinstance(preloaded, dict):
+        results = (preloaded.get("data") or {}).get("results")
+        if results is not None:
+            parts.append(json.dumps(results, sort_keys=True, default=str))
     digest = sha1("|".join(parts).encode("utf-8")).hexdigest()
     return f'"{digest}"'
 
 
 class VirtualPageGet(ContentGet):
-    """GET on a virtual proxy: 404 hook + ETag."""
+    """GET on a virtual proxy: ETag / 304."""
 
     def reply(self):
-        # 404 hook — subscribers can mark a proxy as "no real
-        # underlying entity" (e.g. unknown id in external DB).
-        if getattr(aq_base(self.context), "_v_virtual_missing", False):
-            self.request.response.setStatus(404)
-            return {
-                "type": "NotFound",
-                "message": "Virtual page not found.",
-            }
-
-        # ETag / 304 short-circuit.
+        # ETag / 304 short-circuit (RFC 9110 §15.4.5: include ETag on 304 too).
         etag = _compute_etag(self.context)
-        if self.request.getHeader("If-None-Match") == etag:
-            self.request.response.setStatus(304)
-            return None
         self.request.response.setHeader("ETag", etag)
+        if self.request.getHeader("If-None-Match") == etag:
+            return self.reply_no_content(status=304)
 
         return super().reply()
 

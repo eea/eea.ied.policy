@@ -15,15 +15,16 @@ Example:
             return
         data = lookup(event.name)
         if data is None:
-            # Tell the GET service to return 404 instead of the bare
-            # template.
-            event.virtual._v_virtual_missing = True
+            # Mark the virtual page as missing so traversal raises NotFound (404).
+            event.virtual._v_not_found = True
             return
         event.set_field("title", data["name"])
         event.set_field("description", data["address"])
 """
 
 from zope.interface import Attribute, Interface, implementer
+
+NOT_FOUND_FLAG = "_v_not_found"
 
 
 class IVirtualPageBuiltEvent(Interface):
