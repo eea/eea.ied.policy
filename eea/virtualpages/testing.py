@@ -276,16 +276,20 @@ class PloneTestClient:
             headers["Authorization"] = basic_auth_encode(self._auth[0], self._auth[1])
         return headers
 
-    def request(self, method, path, *, params=None, json_body=None, accept=None):
-        headers = self._headers(accept=accept)
+    def request(
+        self, method, path, *, params=None, json_body=None, accept=None, headers=None
+    ):
+        req_headers = self._headers(accept=accept)
+        if headers:
+            req_headers.update(headers)
         payload = None
         if json_body is not None:
             payload = json.dumps(json_body).encode("utf-8")
-            headers["Content-Type"] = "application/json"
+            req_headers["Content-Type"] = "application/json"
         return self._test_app.request(
             self._url(path, params=params),
             method=method.upper(),
-            headers=headers,
+            headers=req_headers,
             body=payload,
             expect_errors=True,
         )

@@ -3,6 +3,17 @@ Changelog
 
 1.1-dev0 - (unreleased)
 ---------------------------
+* Fix: Honour stored non-ID ``data_query`` presets when building CSV and
+  Discodata known-ID sets, restrict auto-expand to directly published
+  container ``ContentGet`` requests (gracefully falling back on upstream/SQL
+  errors and treating empty default values as unguarded), hash preloaded
+  ``connector_data`` results in virtual page ETags, require an empty traversal
+  stack for preload, set accurate ``Allow`` headers on 405 responses, re-raise
+  ``ConflictError`` on refresh, survive unreadable known-ID blobs in
+  ``@virtual-ids-status``, use ``datetime.timezone.utc``, and gate
+  dataconnector registrations on the ``eea-dataconnector-virtual-ids`` ZCML
+  feature (refs #310349).
+  [eea]
 * Feature: Auto-expand ``connector-data`` on virtual container ``GET`` pages
   (guarded for Discodata containers without a stored virtual-ID filter so they
   do not run unfiltered queries per view) to match the merged stored-filter
@@ -19,11 +30,6 @@ Changelog
   ``virtual_id_parameter`` column in-process, preload matching rows and apply
   ``virtual_derived_parameters`` on plain GETs, and return 400 on
   ``@virtual-ids-refresh`` and ``@virtual-ids-status`` (refs #310349).
-  [eea]
-* Deployment note: existing sites with ``eea.virtualpages`` already installed
-  must re-import the ``rolemap`` GenericSetup step (or run a release upgrade
-  step) to grant ``eea.virtualpages: Refresh known IDs`` to
-  ``Site Administrator`` and ``Editor`` (refs #310349).
   [eea]
 * Preload the entity row on plain page requests for known virtual IDs on
   Discodata connector containers (returning 404 with a stale-file warning if

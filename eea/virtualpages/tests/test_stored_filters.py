@@ -2,6 +2,7 @@
 
 import unittest
 
+import requests
 import transaction
 from plone.namedfile.file import NamedBlobFile
 
@@ -302,6 +303,91 @@ class TestStoredFiltersAndAutoExpandHttp(VirtualPagesHttpBase):
         self.assertEqual(
             romance["data"]["results"]["book_id"], ["BK0001", "BK0002", "BK0008"]
         )
+
+    def test_fullobjects_listing_and_search_do_not_auto_expand_container(self):
+        self._create_discodata_books(
+            container_id="books",
+            stored_query=[_qrow("book_id", "BK0001"), _qrow("language", "English")],
+        )
+        fake = FakeDiscodata(responder=_books_responder)
+
+        with fake:
+            parent_listing = self.client.api_get("/", params={"fullobjects": "1"})
+            search_listing = self.client.api_get(
+                "/@search", params={"id": "books", "fullobjects": "1"}
+            )
+
+        self.assertEqual(parent_listing.status_code, 200)
+        self.assertEqual(search_listing.status_code, 200)
+        self.assertEqual(fake.calls, [])
+
+    def test_container_get_falls_back_to_unexpanded_when_discodata_is_down(self):
+        self._create_discodata_books(
+            container_id="books",
+            stored_query=[_qrow("book_id", "BK0001"), _qrow("language", "English")],
+        )
+        down = FakeDiscodata(responder=lambda call: requests.ReadTimeout("timed out"))
+        log_cap = self.assertLogs("eea.virtualpages.connector_data", level="WARNING")
+        with down, log_cap:
+            resp = self.client.api_get("/books")
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertNotIn("data", resp.json["@components"]["connector-data"])
+
+    def test_guard_treats_empty_id_default_value_as_no_default(self):
+        self._create_discodata_books(
+            container_id="empty-default",
+            stored_query=[
+                {
+                    "i": "book_id",
+                    "o": "plone.app.querystring.operation.selection.is",
+                    "v": [""],
+                },
+                _qrow("language", "English"),
+            ],
+        )
+        with FakeDiscodata(responder=_books_responder) as fake:
+            resp = self.client.api_get("/empty-default")
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertNotIn("data", resp.json["@components"]["connector-data"])
+        self.assertEqual(fake.calls, [])
+
+    def test_stored_filters_exclude_non_matching_ids_for_csv_and_discodata(self):
+        # CSV container with language=English stored: BK0002 (French) is plain 404
+        # with no stale warning, while BK0001 (English) returns 200.
+        self._create_csv_books(
+            container_id="csv-books",
+            stored_query=[_qrow("book_id", "BK0001"), _qrow("language", "English")],
+        )
+        with self.assertNoLogs("eea.virtualpages.preload", level="WARNING"):
+            self.assertEqual(self.client.api_get("/csv-books/BK0002").status_code, 404)
+            self.assertEqual(self.client.api_get("/csv-books/BK0001").status_code, 200)
+
+        # Discodata container with language=English stored: refresh adds WHERE clause,
+        # excludes BK0002 (French), and /BK0002 is plain 404 with 0 Discodata calls.
+        self._create_discodata_books(
+            container_id="sql-books",
+            stored_query=[_qrow("book_id", "BK0001"), _qrow("language", "English")],
+        )
+
+        def refresh_responder(call):
+            if int(call.data.get("p", 1)) > 1:
+                return {"results": []}
+            return _books_responder(call)
+
+        with FakeDiscodata(responder=refresh_responder) as refresh_fake:
+            resp = self.manager.api_post("/sql-books/@virtual-ids-refresh")
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("language = 'English'", refresh_fake.queries[0])
+        self.assertNotIn("book_id = 'BK0001'", refresh_fake.queries[0])
+
+        no_warn = self.assertNoLogs("eea.virtualpages.preload", level="WARNING")
+        with FakeDiscodata(responder=_books_responder) as visitor_fake, no_warn:
+            self.assertEqual(self.client.api_get("/sql-books/BK0002").status_code, 404)
+            self.assertEqual(visitor_fake.calls, [])
+            self.assertEqual(self.client.api_get("/sql-books/BK0001").status_code, 200)
 
 
 def test_suite():

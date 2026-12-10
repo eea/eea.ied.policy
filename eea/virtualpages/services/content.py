@@ -7,6 +7,7 @@
                       message points at the real template.
 """
 
+import json
 from hashlib import sha1
 
 from Acquisition import aq_base, aq_inner, aq_parent
@@ -17,14 +18,14 @@ from eea.virtualpages.interfaces import IVirtualPage
 from eea.virtualpages.providers import is_csv_container
 
 
-def _allow_header(response):
-    response.setHeader("Allow", "GET, PATCH")
+def _allow_header(response, allow="GET, PATCH"):
+    response.setHeader("Allow", allow)
 
 
-def virtual_page_not_allowed(response, name):
+def virtual_page_not_allowed(response, name, allow):
     """Return 405 for container-only services called on a virtual page."""
     response.setStatus(405)
-    _allow_header(response)
+    _allow_header(response, allow)
     return {
         "error": {
             "type": "MethodNotAllowed",
@@ -44,10 +45,10 @@ def csv_container_not_supported(response, name):
     }
 
 
-def discodata_only(service, name):
+def discodata_only(service, name, allow):
     """Return an error body for Discodata-only services called elsewhere."""
     if IVirtualPage.providedBy(service.context):
-        return virtual_page_not_allowed(service.request.response, name)
+        return virtual_page_not_allowed(service.request.response, name, allow)
     if is_csv_container(service.context):
         return csv_container_not_supported(service.request.response, name)
     return None
@@ -86,6 +87,11 @@ def _compute_etag(virtual):
         getattr(base, "id", ""),
         ",".join(sorted(overrides)),
     ]
+    preloaded = getattr(base, "connector_data", None)
+    if isinstance(preloaded, dict):
+        results = (preloaded.get("data") or {}).get("results")
+        if results is not None:
+            parts.append(json.dumps(results, sort_keys=True, default=str))
     digest = sha1("|".join(parts).encode("utf-8")).hexdigest()
     return f'"{digest}"'
 
@@ -97,8 +103,7 @@ class VirtualPageGet(ContentGet):
         # ETag / 304 short-circuit.
         etag = _compute_etag(self.context)
         if self.request.getHeader("If-None-Match") == etag:
-            self.request.response.setStatus(304)
-            return None
+            return self.reply_no_content(status=304)
         self.request.response.setHeader("ETag", etag)
 
         return super().reply()

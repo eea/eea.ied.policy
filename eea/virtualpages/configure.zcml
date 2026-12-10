@@ -105,7 +105,7 @@
         factory=".services.refresh.VirtualIdsRefreshPost"
         for=".interfaces.IVirtualPagesContainer"
         permission="eea.virtualpages.RefreshKnownIds"
-        zcml:condition="installed eea.api.dataconnector"
+        zcml:condition="have eea-dataconnector-virtual-ids"
     />
 
     <plone:service
@@ -130,7 +130,7 @@
         name="connector-data"
         for="eea.api.dataconnector.interfaces.IConnectorDataProvider
              .interfaces.IEeaVirtualPagesLayer"
-        zcml:condition="installed eea.api.dataconnector"
+        zcml:condition="have eea-dataconnector-virtual-ids"
     />
 
     <adapter
@@ -139,7 +139,7 @@
         name="connector-data"
         for="eea.api.dataconnector.interfaces.IFileDataProvider
              .interfaces.IEeaVirtualPagesLayer"
-        zcml:condition="installed eea.api.dataconnector"
+        zcml:condition="have eea-dataconnector-virtual-ids"
     />
 
     <subscriber handler=".subscribers.inject_virtual_id_param" />

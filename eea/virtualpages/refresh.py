@@ -6,6 +6,7 @@ import time
 
 from Acquisition import aq_base
 from plone.namedfile.file import NamedBlobFile
+from ZODB.POSException import ConflictError
 
 from eea.api.dataconnector.adapter import distinct_column_values
 from eea.virtualpages import resolver
@@ -56,6 +57,8 @@ def refresh_known_ids(container):
                 contentType="text/plain",
                 filename=f"{container.getId()}-known-ids.txt",
             )
+    except ConflictError:
+        raise
     except Exception as err:
         duration = time.monotonic() - started
         reason = format_failure_reason(err)

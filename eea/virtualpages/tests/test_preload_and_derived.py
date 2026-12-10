@@ -131,10 +131,8 @@ class TestPreloadAndDerivedParametersHttp(VirtualPagesHttpBase):
         )
         transaction.commit()
 
-        with (
-            FakeDiscodata(rows=[]),
-            self.assertLogs("eea.virtualpages.preload", level="WARNING") as logs,
-        ):
+        log_cap = self.assertLogs("eea.virtualpages.preload", level="WARNING")
+        with FakeDiscodata(rows=[]), log_cap as logs:
             resp = self.client.api_get("/species/1435")
 
         self.assertEqual(resp.status_code, 404)
@@ -178,10 +176,8 @@ class TestPreloadAndDerivedParametersHttp(VirtualPagesHttpBase):
             FakeDiscodataResponse(status_code=500, text="boom"),
             {"results": [{"id_eunis": "1435", "name": "Lynx lynx"}]},
         ]
-        with (
-            FakeDiscodata(responder=lambda call: outcomes.pop(0)) as fake,
-            patch.dict(os.environ, {"DISCODATA_CIRCUIT_COOLDOWN": "0"}),
-        ):
+        cooldown = patch.dict(os.environ, {"DISCODATA_CIRCUIT_COOLDOWN": "0"})
+        with FakeDiscodata(responder=lambda call: outcomes.pop(0)) as fake, cooldown:
             timed_out = self.client.api_get("/species/1435")
             bad_gateway = self.client.api_get("/species/1435")
             recovered = self.client.api_get(
@@ -377,6 +373,75 @@ class TestPreloadAndDerivedParametersHttp(VirtualPagesHttpBase):
             )
 
         self.assertEqual(self.db.lastTransaction(), before)
+
+    def test_etag_changes_when_preloaded_upstream_row_changes(self):
+        create_virtual_container(
+            self.portal,
+            "species",
+            title="Species",
+            virtual_id_parameter="id_eunis",
+            virtual_known_ids=known_ids_file(["1435"]),
+            sql_query="SELECT * FROM [BISE].[latest].[species]",
+            parameters=[],
+        )
+        transaction.commit()
+
+        with FakeDiscodata(rows=[{"id_eunis": "1435", "name": "Lynx lynx"}]):
+            first = self.client.api_get("/species/1435")
+            etag1 = first.headers["ETag"]
+            not_modified = self.client.request(
+                "GET",
+                "/++api++/species/1435",
+                accept="application/json",
+                headers={"If-None-Match": etag1},
+            )
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(not_modified.status_code, 304)
+
+        with FakeDiscodata(rows=[{"id_eunis": "1435", "name": "Eurasian lynx"}]):
+            updated = self.client.request(
+                "GET",
+                "/++api++/species/1435",
+                accept="application/json",
+                headers={"If-None-Match": etag1},
+            )
+
+        self.assertEqual(updated.status_code, 200)
+        self.assertNotEqual(updated.headers["ETag"], etag1)
+        self.assertEqual(
+            updated.json["@components"]["connector-data"]["data"]["results"]["name"],
+            ["Eurasian lynx"],
+        )
+
+    def test_extra_path_segment_skips_preload_while_query_string_still_preloads(self):
+        create_virtual_container(
+            self.portal,
+            "species",
+            title="Species",
+            virtual_id_parameter="id_eunis",
+            virtual_known_ids=known_ids_file(["1435"]),
+            sql_query="SELECT * FROM [BISE].[latest].[species]",
+            parameters=[],
+        )
+        transaction.commit()
+
+        with FakeDiscodata(rows=[{"id_eunis": "1435", "name": "Lynx lynx"}]) as fake:
+            subpath_resp = self.client.get("/species/1435/wp-login.php")
+            api_subpath_resp = self.client.api_get("/species/1435/wp-login.php")
+            self.assertEqual(subpath_resp.status_code, 404)
+            self.assertEqual(api_subpath_resp.status_code, 404)
+            self.assertEqual(fake.calls, [])
+
+            with_qs = self.client.api_get("/species/1435", params={"x": "y"})
+            self.assertEqual(with_qs.status_code, 200)
+            self.assertEqual(
+                with_qs.json["@components"]["connector-data"]["data"]["results"][
+                    "name"
+                ],
+                ["Lynx lynx"],
+            )
+            self.assertEqual(len(fake.calls), 1)
 
 
 def test_suite():
