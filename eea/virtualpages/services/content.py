@@ -22,10 +22,10 @@ def _allow_header(response, allow="GET, PATCH"):
     response.setHeader("Allow", allow)
 
 
-def virtual_page_not_allowed(response, name, allow):
+def virtual_page_not_allowed(response, name):
     """Return 405 for container-only services called on a virtual page."""
     response.setStatus(405)
-    _allow_header(response, allow)
+    _allow_header(response, "")
     return {
         "error": {
             "type": "MethodNotAllowed",
@@ -45,10 +45,10 @@ def csv_container_not_supported(response, name):
     }
 
 
-def discodata_only(service, name, allow):
+def discodata_only(service, name):
     """Return an error body for Discodata-only services called elsewhere."""
     if IVirtualPage.providedBy(service.context):
-        return virtual_page_not_allowed(service.request.response, name, allow)
+        return virtual_page_not_allowed(service.request.response, name)
     if is_csv_container(service.context):
         return csv_container_not_supported(service.request.response, name)
     return None
@@ -100,11 +100,11 @@ class VirtualPageGet(ContentGet):
     """GET on a virtual proxy: ETag / 304."""
 
     def reply(self):
-        # ETag / 304 short-circuit.
+        # ETag / 304 short-circuit (RFC 9110 §15.4.5: include ETag on 304 too).
         etag = _compute_etag(self.context)
+        self.request.response.setHeader("ETag", etag)
         if self.request.getHeader("If-None-Match") == etag:
             return self.reply_no_content(status=304)
-        self.request.response.setHeader("ETag", etag)
 
         return super().reply()
 

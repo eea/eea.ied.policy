@@ -32,7 +32,7 @@ class VirtualIdsRefreshPost(Service):
     """POST @virtual-ids-refresh on a virtual container."""
 
     def reply(self):
-        error = discodata_only(self, "POST @virtual-ids-refresh", allow="POST")
+        error = discodata_only(self, "POST @virtual-ids-refresh")
         if error is not None:
             return error
 
