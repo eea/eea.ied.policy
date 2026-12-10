@@ -3,6 +3,13 @@ Changelog
 
 1.1-dev0 - (unreleased)
 ---------------------------
+* Fix: Include ``eea.api.dataconnector`` ZCML before conditional registrations,
+  catch all non-``ConflictError`` failures on container auto-expand, send an
+  empty ``Allow`` header on virtual-page 405 responses for
+  ``@virtual-ids-refresh`` and ``@virtual-ids-status``, include ``ETag`` on
+  304 virtual-page responses, and document declared ``parameters`` for
+  Discodata refresh stored filters (refs #310349).
+  [eea]
 * Change: Require Python >= 3.10 (classifiers 3.10–3.13, Plone 6.0 & 6.1) in
   ``setup.py`` and add GitHub Actions CI workflow (refs #310349).
   [eea]

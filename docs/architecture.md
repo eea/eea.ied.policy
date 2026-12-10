@@ -170,14 +170,17 @@ preset):
 * **Guard:** a Discodata container whose stored `data_query` has no
   non-empty row for its `virtual_id_parameter` is not auto-expanded on
   the container page, avoiding an unfiltered upstream query per page
-  view. Upstream or SQL-parse errors during automatic expansion are
-  logged and fall back to the unexpanded component.
+  view. Errors during automatic expansion are logged and fall back to
+  the unexpanded component.
 * **Known-ID set & stored filters:** both CSV index builds and Discodata
   `@virtual-ids-refresh` apply the container's stored `data_query`
   presets (every row other than the virtual-ID default) when deciding
-  which IDs exist. After changing a Discodata container's stored
-  filters, run `@virtual-ids-refresh` so `virtual_known_ids` reflects
-  the new filter set.
+  which IDs exist. On Discodata containers, stored non-ID filters must
+  be declared in `parameters` (table-qualified if needed, e.g.
+  `t1*language`) for `@virtual-ids-refresh` to apply them; undeclared
+  filters are skipped with a warning. After changing a Discodata
+  container's stored filters, run `@virtual-ids-refresh` so
+  `virtual_known_ids` reflects the new filter set.
 * **Non-virtual pages:** keep the standard `eea.api.dataconnector` rule
   (request filters replace stored filters; `connector-data` is not
   auto-expanded).
